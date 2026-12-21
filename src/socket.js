@@ -34,6 +34,10 @@ import {
 } from './infrastructure/presence/presence.js';
 import UserProfile from './modules/userProfile/userProfile.model.js';
 import BusinessProfile from './modules/business_profile/business_profile.model.js';
+import {
+  isActivityStatusVisible,
+  getActivityVisibilityMap,
+} from './modules/profile/privacy_helper.js';
 
 const PRESENCE_HEARTBEAT_MS = 60_000;
 const PRESENCE_CHECK_TIMEOUT_MS = 1500;
@@ -151,14 +155,16 @@ export const initSocket = (httpServer) => {
     })();
 
     const presenceReady = markUserOnline(uid)
-      .then((becameOnline) => {
+      .then(async (becameOnline) => {
         if (becameOnline) {
           presenceUpdatesTotal.inc({ type: 'online' });
         }
-        // Always broadcast online when transitioning in Redis OR when first socket connects locally
-        // (protects against stale 90s Redis TTL suppressing online dots on quick reconnects).
+        // Respect PrivacySetting.show_activity_status before broadcasting online presence
         if (becameOnline || wasOfflineLocally) {
-          io.emit('presence:online', { userId: uid, isOnline: true });
+          const canShow = await isActivityStatusVisible(uid);
+          if (canShow) {
+            io.emit('presence:online', { userId: uid, isOnline: true });
+          }
         }
       })
       .catch((err) => logger.error('SOCKET', 'presence_online_failed', { userId: uid, error: err.message }));
@@ -210,12 +216,39 @@ export const initSocket = (httpServer) => {
         if (becameOnline) {
           presenceUpdatesTotal.inc({ type: 'online' });
         }
-        io.emit('presence:online', { userId: uid, isOnline: true });
+        const canShow = await isActivityStatusVisible(uid);
+        if (canShow) {
+          io.emit('presence:online', { userId: uid, isOnline: true });
+        }
       } catch (_) {
         touchUserPresence(uid).catch(() => {});
       }
       if (typeof acknowledge === 'function') {
         acknowledge({ ok: true, userId: uid });
+      }
+    });
+
+    socket.on('presence:privacy-changed', async ({ showActivityStatus } = {}, acknowledge) => {
+      try {
+        const visible = showActivityStatus !== false && showActivityStatus !== 0;
+        if (!visible) {
+          io.emit('presence:offline', {
+            userId: uid,
+            isOnline: false,
+            last_seen: null,
+            activityHidden: true,
+          });
+        } else {
+          await markUserOnline(uid);
+          io.emit('presence:online', {
+            userId: uid,
+            isOnline: true,
+            activityHidden: false,
+          });
+        }
+        if (typeof acknowledge === 'function') acknowledge({ ok: true, showActivityStatus: visible });
+      } catch (_) {
+        if (typeof acknowledge === 'function') acknowledge({ ok: false });
       }
     });
 
@@ -228,9 +261,22 @@ export const initSocket = (httpServer) => {
       if (!targetUid) return typeof acknowledge === 'function' && acknowledge({ isOnline: false });
       try {
         const numId = Number(targetUid);
+        const canShow = numId === uid || (await isActivityStatusVisible(numId));
+        if (!canShow) {
+          if (typeof acknowledge === 'function') {
+            acknowledge({
+              ok: true,
+              userId: numId,
+              isOnline: false,
+              lastSeen: null,
+              activityHidden: true,
+            });
+          }
+          return;
+        }
         const isOnline = await resolveUserOnlineStatus(io, numId);
         if (typeof acknowledge === 'function') {
-          acknowledge({ ok: true, userId: numId, isOnline });
+          acknowledge({ ok: true, userId: numId, isOnline, activityHidden: false });
         }
       } catch (err) {
         if (typeof acknowledge === 'function') {
@@ -249,10 +295,23 @@ export const initSocket = (httpServer) => {
               .filter((n) => Number.isFinite(n) && n > 0),
           ),
         ].slice(0, 100);
+        const visibilityMap = await getActivityVisibilityMap(ids);
+        const hiddenUserIds = [];
         const entries = await Promise.all(
-          ids.map(async (targetId) => [String(targetId), await resolveUserOnlineStatus(io, targetId)]),
+          ids.map(async (targetId) => {
+            const visible = targetId === uid || visibilityMap.get(targetId) !== false;
+            if (!visible) {
+              hiddenUserIds.push(targetId);
+              return [String(targetId), false];
+            }
+            return [String(targetId), await resolveUserOnlineStatus(io, targetId)];
+          }),
         );
-        acknowledge({ ok: true, statuses: Object.fromEntries(entries) });
+        acknowledge({
+          ok: true,
+          statuses: Object.fromEntries(entries),
+          hiddenUserIds,
+        });
       } catch (err) {
         acknowledge({ ok: false, statuses: {} });
       }
@@ -587,10 +646,12 @@ export const initSocket = (httpServer) => {
         const result = await handleUserSocketDisconnect(io, disconnectUid);
         if (result.offline) {
           presenceUpdatesTotal.inc({ type: 'offline' });
+          const canShow = await isActivityStatusVisible(disconnectUid);
           io.emit('presence:offline', {
             userId: Number(disconnectUid),
             isOnline: false,
-            last_seen: result.lastSeen,
+            last_seen: canShow ? result.lastSeen : null,
+            activityHidden: !canShow,
           });
         }
       }

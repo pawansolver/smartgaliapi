@@ -1123,6 +1123,34 @@ export const transitionBooking = async (id, action, params = {}, actorUser) => {
         }
       }
 
+      // Notify provider when a booking completes (recorded even if provider triggered completion)
+      if (nextStatus === 'completed' && booking.provider?.user_id) {
+        const earnAmount = Number(booking.final_amount ?? booking.amount ?? 0);
+        const refLabel = booking.booking_reference || `#${booking.id}`;
+        await emitNotification({
+          recipientId: booking.provider.user_id,
+          actorId,
+          allowSelf: true,
+          type: 'booking_completed',
+          title: 'Service Job Completed',
+          message: earnAmount > 0
+              ? `Booking ${refLabel} ("${listingTitle}") completed. Earnings ₹${earnAmount.toFixed(0)} recorded.`
+              : `Booking ${refLabel} ("${listingTitle}") marked as completed.`,
+          data: {
+            target: 'booking',
+            bookingId: Number(booking.id),
+            providerId: Number(booking.provider_id || booking.provider?.id || 0) || null,
+            status: nextStatus,
+            amount: earnAmount,
+            isProvider: true,
+            profileRole: 'provider',
+            targetRole: 'provider',
+          },
+          preferenceKey: 'job_reminders',
+          sendPush: false,
+        });
+      }
+
       // Notify provider if resident cancelled or rescheduled
       if (isResidentOwner && (nextStatus === 'cancelled' || (action === 'schedule' && nextStatus === 'scheduled')) && booking.provider?.user_id) {
         const isCancel = nextStatus === 'cancelled';
@@ -1143,7 +1171,7 @@ export const transitionBooking = async (id, action, params = {}, actorUser) => {
             profileRole: 'provider',
             targetRole: 'provider',
           },
-          preferenceKey: 'booking_requests',
+          preferenceKey: 'settlements_payouts',
           sendPush: true,
         });
 
@@ -1397,7 +1425,7 @@ export const confirmBookingPayment = async (
             profileRole: 'provider',
             targetRole: 'provider',
           },
-          preferenceKey: 'booking_requests',
+          preferenceKey: 'settlements_payouts',
           sendPush: true,
         });
 

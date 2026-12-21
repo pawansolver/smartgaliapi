@@ -22,10 +22,16 @@ export const createReview = async (req, res, next) => {
     const review = await serviceReviewService.createReview(req.body, req.user);
     const actorId = req.user?.id ?? req.user?.userId ?? null;
     const payload = review?.toJSON ? review.toJSON() : { ...review };
+    const meta = serviceReviewService.parseReviewAspectAndMeta(payload);
     const rUid = payload.user_id != null ? Number(payload.user_id) : (actorId != null ? Number(actorId) : null);
     const enriched = {
       ...payload,
       userId: rUid,
+      photos: meta.photoList,
+      quality_rating: meta.qualityRating,
+      punctuality_rating: meta.punctualityRating,
+      behavior_rating: meta.behaviorRating,
+      highlights: meta.highlights,
       is_mine: Boolean(actorId && rUid && Number(actorId) === rUid),
       isMine: Boolean(actorId && rUid && Number(actorId) === rUid),
     };
@@ -77,7 +83,24 @@ export const updateReview = async (req, res, next) => {
     if (!review) {
       return errorResponse(res, 404, 'Service review not found');
     }
-    return successResponse(res, 200, 'Service review updated successfully', review);
+    const actorId = req.user?.id ?? req.user?.userId ?? null;
+    const payload = review?.toJSON ? review.toJSON() : { ...review };
+    const meta = serviceReviewService.parseReviewAspectAndMeta(payload);
+    const rUid = payload.user_id != null ? Number(payload.user_id) : (actorId != null ? Number(actorId) : null);
+    const enriched = {
+      ...payload,
+      userId: rUid,
+      photos: meta.photoList,
+      quality_rating: meta.qualityRating,
+      punctuality_rating: meta.punctualityRating,
+      behavior_rating: meta.behaviorRating,
+      highlights: meta.highlights,
+      is_edited: true,
+      isEdited: true,
+      is_mine: Boolean(actorId && rUid && Number(actorId) === rUid),
+      isMine: Boolean(actorId && rUid && Number(actorId) === rUid),
+    };
+    return successResponse(res, 200, 'Service review updated successfully', enriched);
   } catch (error) {
     if (error.statusCode) {
       return errorResponse(res, error.statusCode, error.message);

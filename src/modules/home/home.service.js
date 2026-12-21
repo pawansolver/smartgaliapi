@@ -549,6 +549,45 @@ const loadSocietySection = async (userId) => {
 export const getSuperHomeOverview = async ({ user = null, query = {} } = {}) => {
   const userId = user?.id || user?.userId || null;
   const locQuery = extractLocationQuery(query);
+  const hasExplicitLocation =
+    locQuery.lat != null ||
+    locQuery.lng != null ||
+    Boolean(
+      locQuery.city_id ||
+        locQuery.district_id ||
+        locQuery.state_id ||
+        locQuery.locality_id ||
+        locQuery.pincode_id ||
+        locQuery.society_id ||
+        locQuery.city_name ||
+        locQuery.city ||
+        locQuery.locality_name ||
+        locQuery.locality ||
+        locQuery.pincode
+    );
+
+  const effectiveLocQuery = { ...locQuery };
+  if (!hasExplicitLocation && userId) {
+    try {
+      const savedProfile = await UserProfile.findOne({
+        where: { user_id: userId, is_deleted: false },
+        attributes: ['latitude', 'longitude', 'locationName'],
+      });
+      if (savedProfile?.latitude != null && savedProfile?.longitude != null) {
+        const parsedLat = Number(savedProfile.latitude);
+        const parsedLng = Number(savedProfile.longitude);
+        if (!Number.isNaN(parsedLat) && !Number.isNaN(parsedLng)) {
+          effectiveLocQuery.lat = parsedLat;
+          effectiveLocQuery.lng = parsedLng;
+          if (savedProfile.locationName && String(savedProfile.locationName).trim()) {
+            effectiveLocQuery.location_name = String(savedProfile.locationName).trim();
+          }
+        }
+      }
+    } catch (_) {
+      // Ignore profile coordinate lookup failure in degraded/test environments
+    }
+  }
 
   const normalizedHomeRole = normalizeRole(user?.userRole);
   const unreadScope =
@@ -557,6 +596,50 @@ export const getSuperHomeOverview = async ({ user = null, query = {} } = {}) => 
       : (normalizedHomeRole === 'admin' || normalizedHomeRole === 'super_admin'
           ? 'admin'
           : 'resident');
+
+  const resolveGroupsOverview = async () => {
+    const [myRes, suggestedRes] = await Promise.allSettled([
+      userId ? communityService.getMyCommunities(userId) : Promise.resolve([]),
+      communityService.getSuggestedCommunities(userId, {
+        limit: 50,
+        latitude: effectiveLocQuery.lat,
+        longitude: effectiveLocQuery.lng,
+      }),
+    ]);
+
+    const myRejected = myRes.status === 'rejected';
+    const suggestedRejected = suggestedRes.status === 'rejected';
+    if (!suggestedRejected && (!userId || !myRejected)) {
+      const myList = Array.isArray(myRes.status === 'fulfilled' ? myRes.value : null) ? myRes.value : [];
+      const suggestedList = Array.isArray(suggestedRes.value) ? suggestedRes.value : [];
+      const combined = [...myList, ...suggestedList];
+      const seenIds = new Set();
+      const deduped = [];
+      for (const item of combined) {
+        const cid = Number(item?.communityId ?? item?.id ?? 0);
+        if (cid > 0) {
+          if (seenIds.has(cid)) continue;
+          seenIds.add(cid);
+        }
+        deduped.push(item);
+      }
+      const myCount = myList.length;
+      const visibleCount = userId && myCount > 0 ? myCount : deduped.length;
+      return {
+        communities: deduped.slice(0, 6),
+        total: visibleCount,
+        allTotal: deduped.length,
+        myCommunitiesCount: myCount,
+      };
+    }
+
+    return communityService.getAllCommunities({
+      limit: 6,
+      page: 1,
+      viewerUserId: userId,
+      onlyDiscoverable: true,
+    });
+  };
 
   const [
     userContextRes,
@@ -574,38 +657,33 @@ export const getSuperHomeOverview = async ({ user = null, query = {} } = {}) => 
     loadUserContext(userId, user),
     loadActivitySummary(userId, unreadScope),
     serviceCategoryService.getAllCategories(),
-    serviceListingService.getAllListings({ ...locQuery, page: 1, limit: 8 }),
+    serviceListingService.getAllListings({ ...effectiveLocQuery, page: 1, limit: 8 }),
     businessCategoryService.getAllCategories(),
     businessProfileService.getNearbyBusinesses({
-      ...locQuery,
+      ...effectiveLocQuery,
       limit: 8,
       page: 1,
       _viewerUserId: userId,
     }),
     businessProductService.getPublicProductsNearby({
-      ...locQuery,
+      ...effectiveLocQuery,
       limit: 10,
       page: 1,
       sort: 'discount',
       _viewerUserId: userId,
     }),
     loadSocietySection(userId),
-    locQuery.lat != null && locQuery.lng != null
+    effectiveLocQuery.lat != null && effectiveLocQuery.lng != null
       ? eventService.getNearbyEvents({
-          lat: locQuery.lat,
-          lng: locQuery.lng,
-          radiusKm: locQuery.radius_km || 50,
+          lat: effectiveLocQuery.lat,
+          lng: effectiveLocQuery.lng,
+          radiusKm: effectiveLocQuery.radius_km || 50,
           limit: 6,
           user,
-          upcomingOnly: true,
+          upcomingOnly: false,
         })
-      : eventService.getUpcomingEvents({ limit: 6, user, upcomingOnly: true }),
-    communityService.getAllCommunities({
-      limit: 6,
-      page: 1,
-      viewerUserId: userId,
-      onlyDiscoverable: true,
-    }),
+      : eventService.getUpcomingEvents({ limit: 6, user, upcomingOnly: false }),
+    resolveGroupsOverview(),
     userId ? getHomeFeed(userId, { limit: 3 }) : Promise.resolve({ timeline: [], posts: [] }),
   ]);
 
@@ -643,10 +721,10 @@ export const getSuperHomeOverview = async ({ user = null, query = {} } = {}) => 
   });
 
   let eventsPayload = settledValue(eventsRes, { events: [], total: 0 });
-  if ((!eventsPayload.events || eventsPayload.events.length === 0) && locQuery.lat != null) {
+  if ((!eventsPayload.events || eventsPayload.events.length === 0) && effectiveLocQuery.lat != null) {
     // Fallback to upcoming platform/community events if geo events radius had none
     const fallbackEvents = await eventService
-      .getUpcomingEvents({ limit: 6, user, upcomingOnly: true })
+      .getUpcomingEvents({ limit: 6, user, upcomingOnly: false })
       .catch(() => ({ events: [], total: 0 }));
     eventsPayload = fallbackEvents;
   }
@@ -655,13 +733,13 @@ export const getSuperHomeOverview = async ({ user = null, query = {} } = {}) => 
   const feedPayload = settledValue(feedRes, { timeline: [], posts: [] });
   let recentFeed = (feedPayload.timeline || feedPayload.posts || []).slice(0, 3);
   if (recentFeed.length === 0) {
-    recentFeed = await loadPublicFeedFallback(locQuery, 3).catch(() => []);
+    recentFeed = await loadPublicFeedFallback(effectiveLocQuery, 3).catch(() => []);
   }
   const promoBanners = await loadPromoBanners(nearbyShops).catch(() => []);
 
   return {
     generated_at: new Date().toISOString(),
-    location_context: nearbyShopsPayload.location_context || locQuery,
+    location_context: nearbyShopsPayload.location_context || effectiveLocQuery,
     user_context: userContext,
     activity,
     promo_banners: promoBanners,
@@ -681,7 +759,9 @@ export const getSuperHomeOverview = async ({ user = null, query = {} } = {}) => 
     community_section: {
       upcoming_events: eventsPayload.events || [],
       communities: communitiesPayload.communities || [],
-      total_communities: Number(communitiesPayload.total || (communitiesPayload.communities || []).length),
+      total_communities: Number(communitiesPayload.total ?? (communitiesPayload.communities || []).length),
+      my_communities_count: Number(communitiesPayload.myCommunitiesCount ?? 0),
+      all_communities_count: Number(communitiesPayload.allTotal ?? communitiesPayload.total ?? (communitiesPayload.communities || []).length),
       recent_feed: recentFeed,
     },
     module_stats: {
@@ -690,7 +770,8 @@ export const getSuperHomeOverview = async ({ user = null, query = {} } = {}) => 
       shopsCount: Number(nearbyShopsPayload.total || nearbyShops.length),
       productsCount: Number(nearbyProductsPayload.total || featuredProducts.length),
       eventsCount: Number(eventsPayload.total ?? (eventsPayload.events || []).length),
-      communitiesCount: Number(communitiesPayload.total || (communitiesPayload.communities || []).length),
+      communitiesCount: Number(communitiesPayload.total ?? (communitiesPayload.communities || []).length),
+      myCommunitiesCount: Number(communitiesPayload.myCommunitiesCount ?? 0),
       activeBookingsCount: Number(activity.activeBookingsCount || 0),
       activeOrdersCount: Number(activity.activeOrdersCount || 0),
       unreadNotifications: Number(activity.unreadNotifications || 0),

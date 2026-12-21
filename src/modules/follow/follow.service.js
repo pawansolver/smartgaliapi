@@ -703,7 +703,7 @@ export const getUserPublicProfile = async (currentUserId, targetUserId) => {
     typeof PrivacySetting?.findOne === 'function'
       ? PrivacySetting.findOne({
           where: { user_id: targetUserId, is_deleted: false },
-          attributes: ['profile_visibility'],
+          attributes: ['profile_visibility', 'show_activity_status'],
         }).catch(() => null)
       : null,
   ]);
@@ -711,6 +711,9 @@ export const getUserPublicProfile = async (currentUserId, targetUserId) => {
   const relStatus = followRow?.status || null;
   const isAccepted = relStatus === 'accepted';
   const isPending = relStatus === 'pending';
+  const isSelf = currentUserId != null && Number(currentUserId) === Number(targetUserId);
+  const showActivity = privacyRow?.show_activity_status !== false && privacyRow?.show_activity_status !== 0;
+  const canRevealActivity = isSelf || showActivity;
 
   return {
     userId: Number(user.userId),
@@ -720,7 +723,9 @@ export const getUserPublicProfile = async (currentUserId, targetUserId) => {
     bio: user.profile?.bio || null,
     locationName: user.profile?.locationName || null,
     userRole: user.userRole || 'resident',
-    isOnline: !!user.profile?.is_online,
+    isOnline: canRevealActivity ? !!user.profile?.is_online : false,
+    lastSeen: canRevealActivity ? (user.profile?.last_seen || null) : null,
+    showActivityStatus: showActivity,
     isPrivate: privacyRow?.profile_visibility === 'members_only',
     followersCount: Number(followersCount) || 0,
     followingCount: Number(followingCount) || 0,

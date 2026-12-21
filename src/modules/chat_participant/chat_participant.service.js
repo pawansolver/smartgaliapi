@@ -4,6 +4,7 @@ import ChatParticipant from './chat_participant.model.js';
 import Chat from '../chat/chat.model.js';
 import User from '../user/user.model.js';
 import UserProfile from '../userProfile/userProfile.model.js';
+import { getActivityVisibilityMap } from '../profile/privacy_helper.js';
 
 // ─── Shared includes for participant queries ─────────────────────────────────
 const PARTICIPANT_INCLUDES = [
@@ -19,10 +20,29 @@ const PARTICIPANT_INCLUDES = [
 // 1. GET CHAT MEMBERS (with online status for UI header)
 // ─────────────────────────────────────────────────────────────────────────────
 export const getChatMembers = async (chatId) => {
-  return await ChatParticipant.findAll({
+  const rows = await ChatParticipant.findAll({
     where:   { chat_id: chatId, is_deleted: false },
     include: PARTICIPANT_INCLUDES,
     order:   [['role', 'ASC']], // admins first
+  });
+  const plains = rows.map((row) =>
+    typeof row.toJSON === 'function' ? row.toJSON() : { ...row },
+  );
+  const uids = plains
+    .map((plain) => Number(plain.user_id || plain.user?.userId || 0))
+    .filter((n) => n > 0);
+  const visibilityMap = await getActivityVisibilityMap(uids);
+  return plains.map((plain) => {
+    const uid = Number(plain.user_id || plain.user?.userId || 0);
+    if (uid > 0 && visibilityMap.get(uid) === false && plain.user?.profile) {
+      plain.user.profile = {
+        ...plain.user.profile,
+        is_online: false,
+        last_seen: null,
+        activity_hidden: true,
+      };
+    }
+    return plain;
   });
 };
 

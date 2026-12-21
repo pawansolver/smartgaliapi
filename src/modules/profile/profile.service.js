@@ -465,6 +465,31 @@ export const updatePrivacySettings = async (userId, data) => {
     patch.show_activity_status = data.showActivityStatus;
   }
   await row.update(patch);
+
+  if (typeof data.showActivityStatus === 'boolean') {
+    try {
+      const { getIO, isUserOnlineLocal } = await import('../../socket.js');
+      const io = getIO();
+      const uid = Number(userId);
+      if (io && uid > 0) {
+        if (data.showActivityStatus === false) {
+          io.emit('presence:offline', {
+            userId: uid,
+            isOnline: false,
+            last_seen: null,
+            activityHidden: true,
+          });
+        } else if (isUserOnlineLocal(uid)) {
+          io.emit('presence:online', {
+            userId: uid,
+            isOnline: true,
+            activityHidden: false,
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
   return serializePrivacy(row);
 };
 

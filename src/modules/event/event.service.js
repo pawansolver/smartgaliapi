@@ -195,7 +195,7 @@ export const getUpcomingEvents = async ({
   }
 
   const [totalCount, items] = await Promise.all([
-    upcomingOnly ? Event.count({ where }) : Promise.resolve(null),
+    !cursor ? Event.count({ where }) : Promise.resolve(null),
     Event.findAll({
       where,
       limit: Number(limit) + 1,
@@ -299,7 +299,7 @@ export const getNearbyEvents = async ({
   }
 
   const [totalCount, items] = await Promise.all([
-    upcomingOnly ? Event.count({ where }) : Promise.resolve(null),
+    !cursor ? Event.count({ where }) : Promise.resolve(null),
     Event.findAll({
       attributes: {
         include: [[Sequelize.literal(distanceSql), 'distance_km']],

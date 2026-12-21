@@ -330,7 +330,7 @@ export const getSuggestedCommunities = async (userId, {
     where.category_id = category_id;
   }
 
-  const safeLimit = Math.min(30, Math.max(1, parseInt(limit, 10) || 10));
+  const safeLimit = Math.min(50, Math.max(1, parseInt(limit, 10) || 10));
 
   // If coordinates available, calculate distance using Haversine formula
   if (userLat != null && userLng != null && !isNaN(userLat) && !isNaN(userLng)) {

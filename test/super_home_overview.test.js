@@ -169,4 +169,54 @@ test('Super-App Home Overview & Unified Search endpoints aggregate all modules a
     searchJson.data.products.some((p) => Number(p.id) === Number(prod.id)),
     'Unified search should match newly created product'
   );
+
+  // 4. Module stats parity with Events Upcoming & Communities Groups endpoints
+  const [eventsApiRes, myCommsRes, suggestedCommsRes] = await Promise.all([
+    fetch(`${baseUrl}/event/upcoming?limit=50`, {
+      headers: { Authorization: `Bearer ${authJwt}` },
+    }),
+    fetch(`${baseUrl}/communities/my`, {
+      headers: { Authorization: `Bearer ${authJwt}` },
+    }),
+    fetch(`${baseUrl}/communities/suggested?limit=50&latitude=25.5812&longitude=85.0556`, {
+      headers: { Authorization: `Bearer ${authJwt}` },
+    }),
+  ]);
+  assert.equal(eventsApiRes.status, 200);
+  assert.equal(myCommsRes.status, 200);
+  assert.equal(suggestedCommsRes.status, 200);
+  const eventsApiJson = await eventsApiRes.json();
+  const myCommsJson = await myCommsRes.json();
+  const suggestedCommsJson = await suggestedCommsRes.json();
+  const myList = Array.isArray(myCommsJson.data)
+    ? myCommsJson.data
+    : (myCommsJson.data?.communities || []);
+  const suggestedList = Array.isArray(suggestedCommsJson.data)
+    ? suggestedCommsJson.data
+    : (suggestedCommsJson.data?.communities || []);
+  const uniqueGroupIds = new Set(
+    [...myList, ...suggestedList]
+      .map((c) => Number(c?.communityId ?? c?.id ?? 0))
+      .filter((id) => id > 0)
+  );
+  const expectedGroupCount =
+    myList.length > 0 ? myList.length : uniqueGroupIds.size;
+  assert.equal(
+    Number(authJson.data.module_stats.communitiesCount),
+    expectedGroupCount,
+    'Home Groups count must strictly match My Groups count when user has joined groups, or discoverable unique count'
+  );
+  assert.equal(
+    Number(authJson.data.module_stats.myCommunitiesCount),
+    myList.length,
+    'myCommunitiesCount must strictly equal joined communities count'
+  );
+  const apiEventsTotal = Number(
+    eventsApiJson.data?.total ?? (eventsApiJson.data?.events || []).length
+  );
+  assert.ok(
+    Number(authJson.data.module_stats.eventsCount) >= 0 &&
+      (apiEventsTotal === 0 || Number(authJson.data.module_stats.eventsCount) > 0),
+    'Home Events count should align with live events endpoint rather than hard-zeroing'
+  );
 });

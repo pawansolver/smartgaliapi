@@ -22,6 +22,7 @@ import env from '../../config/env.js';
 import { normalizeMediaUrl } from '../../utils/mediaUrl.js';
 import { getOnlineFlagsForPush } from '../../infrastructure/presence/presence.js';
 import { getIO, isUserOnlineLocal } from '../../socket.js';
+import { getActivityVisibilityMap, isActivityStatusVisible } from '../profile/privacy_helper.js';
 
 const normalizeRecipientPhone = (value) => {
   const trimmed = String(value ?? '').trim();
@@ -287,22 +288,34 @@ export const getMyChats = async (userId) => {
     .filter((id) => Number.isFinite(id) && id > 0);
   if (otherUserIds.length > 0) {
     let liveFlags = new Map();
+    let visibilityMap = new Map();
     try {
-      liveFlags = await getOnlineFlagsForPush(otherUserIds);
+      [liveFlags, visibilityMap] = await Promise.all([
+        getOnlineFlagsForPush(otherUserIds).catch(() => new Map()),
+        getActivityVisibilityMap(otherUserIds).catch(() => new Map()),
+      ]);
     } catch (_) {}
 
     for (const item of result) {
       const uid = Number(item.other_user?.userId);
       if (!uid) continue;
-      const isLiveOnline = isUserOnlineLocal(uid) || liveFlags.get(uid) === true;
+      const visible = uid === Number(userId) || visibilityMap.get(uid) !== false;
+      const isLiveOnline = visible && (isUserOnlineLocal(uid) || liveFlags.get(uid) === true);
       const plainOther = typeof item.other_user.toJSON === 'function'
         ? item.other_user.toJSON()
         : { ...item.other_user };
       if (plainOther.profile && typeof plainOther.profile === 'object') {
-        plainOther.profile = { ...plainOther.profile, is_online: isLiveOnline };
+        plainOther.profile = {
+          ...plainOther.profile,
+          is_online: isLiveOnline,
+          last_seen: visible ? plainOther.profile.last_seen : null,
+          activity_hidden: !visible,
+        };
       } else {
         plainOther.is_online = isLiveOnline;
+        if (!visible) plainOther.last_seen = null;
       }
+      plainOther.activity_hidden = !visible;
       item.other_user = plainOther;
     }
   }
@@ -337,18 +350,32 @@ const hydrateOneToOneChat = async (chatRecord, targetUserId) => {
       plainOther = typeof targetUser.toJSON === 'function'
         ? targetUser.toJSON()
         : { ...targetUser };
+      let visible = true;
       let isLiveOnline = isUserOnlineLocal(Number(targetUserId));
       try {
-        const flags = await getOnlineFlagsForPush([Number(targetUserId)]);
-        if (flags.get(Number(targetUserId)) === true) {
+        const [canShow, flags] = await Promise.all([
+          isActivityStatusVisible(Number(targetUserId)),
+          getOnlineFlagsForPush([Number(targetUserId)]).catch(() => new Map()),
+        ]);
+        visible = canShow;
+        if (!visible) {
+          isLiveOnline = false;
+        } else if (flags.get(Number(targetUserId)) === true) {
           isLiveOnline = true;
         }
       } catch (_) {}
       if (plainOther.profile && typeof plainOther.profile === 'object') {
-        plainOther.profile = { ...plainOther.profile, is_online: isLiveOnline };
+        plainOther.profile = {
+          ...plainOther.profile,
+          is_online: isLiveOnline,
+          last_seen: visible ? plainOther.profile.last_seen : null,
+          activity_hidden: !visible,
+        };
       } else {
         plainOther.is_online = isLiveOnline;
+        if (!visible) plainOther.last_seen = null;
       }
+      plainOther.activity_hidden = !visible;
     }
   }
 

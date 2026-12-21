@@ -200,12 +200,17 @@ export const createReview = async ({
             profileRole: 'provider',
             targetRole: 'provider',
           },
-          preferenceKey: 'booking_requests',
+          preferenceKey: 'customer_reviews',
           sendPush: true,
         });
 
         const io = getIO();
         if (io) {
+          const parsedMeta = parseReviewAspectAndMeta({
+            remark: metaPayload,
+            comment,
+            photos,
+          });
           const reviewPayload = {
             id: Number(review.id),
             bookingId: effectiveBookingId,
@@ -213,6 +218,11 @@ export const createReview = async ({
             listingId: Number(resolvedListingId),
             rating: Number(rating),
             comment,
+            photos: parsedMeta.photoList,
+            quality_rating: parsedMeta.qualityRating,
+            punctuality_rating: parsedMeta.punctualityRating,
+            behavior_rating: parsedMeta.behaviorRating,
+            highlights: parsedMeta.highlights,
             userName: actorUser?.userName || 'Verified Resident',
             createdAt: review.created_at || new Date(),
           };
@@ -238,18 +248,42 @@ export const createReview = async ({
   });
 };
 
-const parseReviewAspectAndMeta = (plain) => {
-  let photoList = [];
+export const parseReviewAspectAndMeta = (plain) => {
+  const photoList = [];
+  const addPhoto = (val) => {
+    const s = String(val ?? '').trim();
+    if (s && !photoList.includes(s)) photoList.push(s);
+  };
+
+  if (Array.isArray(plain.photos)) {
+    for (const p of plain.photos) addPhoto(p);
+  }
   let parsedRemark = null;
   if (plain.remark) {
     try {
       parsedRemark = typeof plain.remark === 'string' ? JSON.parse(plain.remark) : plain.remark;
-      if (Array.isArray(parsedRemark?.photos)) photoList = parsedRemark.photos;
+      if (Array.isArray(parsedRemark?.photos)) {
+        for (const p of parsedRemark.photos) addPhoto(p);
+      }
     } catch (_) {}
   }
-  if (photoList.length === 0 && plain.comment) {
-    const matches = String(plain.comment).match(/\/uploads\/reviews\/[a-zA-Z0-9_\-\.]+/g);
-    if (matches) photoList = Array.from(new Set(matches));
+  if (plain.comment) {
+    const str = String(plain.comment);
+    const bracketMatch = str.match(/Photos\s*:\s*([^\]|]+)/gi);
+    if (bracketMatch) {
+      for (const chunk of bracketMatch) {
+        const cleaned = chunk.replace(/^Photos\s*:\s*/i, '');
+        for (const item of cleaned.split(',')) addPhoto(item);
+      }
+    }
+    const matches = str.match(/\/uploads\/reviews\/[a-zA-Z0-9_\-\.]+/g);
+    if (matches) {
+      for (const m of matches) {
+        if (!photoList.some((p) => p === m || p.endsWith(m))) {
+          addPhoto(m);
+        }
+      }
+    }
   }
 
   let qualityRating = Number(parsedRemark?.aspects?.quality ?? 0) || null;
@@ -551,6 +585,11 @@ export const updateReview = async (
         const provUserId = Number(providerProfile?.user_id || 391);
         const io = getIO();
         if (io) {
+          const parsedMeta = parseReviewAspectAndMeta({
+            remark: patch.remark ?? review.remark,
+            comment: patch.comment ?? review.comment,
+            photos,
+          });
           const payload = {
             id: Number(review.id),
             bookingId: Number(review.booking_id),
@@ -558,6 +597,11 @@ export const updateReview = async (
             listingId: Number(review.listing_id),
             rating: Number(patch.rating ?? review.rating),
             comment: patch.comment ?? review.comment,
+            photos: parsedMeta.photoList,
+            quality_rating: parsedMeta.qualityRating,
+            punctuality_rating: parsedMeta.punctualityRating,
+            behavior_rating: parsedMeta.behaviorRating,
+            highlights: parsedMeta.highlights,
             updatedAt: patch.updatedAt,
           };
           io.to(`user:${provUserId}`).emit('review:updated', payload);

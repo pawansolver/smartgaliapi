@@ -19,7 +19,25 @@ export const getInviteableUsers = async (communityId, { search = '', page = 1, l
   const excluded = memberships.map((row) => row.user_id);
   const where = { is_deleted: false, is_active: true, status: 'active' };
   if (excluded.length) where.userId = { [Op.notIn]: excluded };
-  if (search) where.userName = { [Op.like]: `%${search}%` };
+  const cleanSearch = String(search || '').trim();
+  if (cleanSearch) {
+    const profileMatches = await UserProfile.findAll({
+      where: {
+        is_deleted: false,
+        [Op.or]: [
+          { fullName: { [Op.like]: `%${cleanSearch}%` } },
+          { locationName: { [Op.like]: `%${cleanSearch}%` } },
+        ],
+      },
+      attributes: ['user_id'],
+      limit: 100,
+    });
+    const matchedProfileIds = profileMatches.map((p) => Number(p.user_id)).filter(Boolean);
+    where[Op.or] = [
+      { userName: { [Op.like]: `%${cleanSearch}%` } },
+      ...(matchedProfileIds.length > 0 ? [{ userId: { [Op.in]: matchedProfileIds } }] : []),
+    ];
+  }
   const safeLimit = Math.min(100, Number(limit) || 20);
   const safePage = Math.max(1, Number(page) || 1);
   const { rows, count } = await User.findAndCountAll({
