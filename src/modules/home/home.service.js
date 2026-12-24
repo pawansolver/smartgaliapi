@@ -546,9 +546,38 @@ const loadSocietySection = async (userId) => {
   };
 };
 
+const HOME_OVERVIEW_CACHE_TTL_MS = 15_000;
+const _homeOverviewCache = new Map();
+
+export const invalidateHomeOverviewCache = (userId = null) => {
+  if (userId == null) {
+    _homeOverviewCache.clear();
+    return;
+  }
+  const prefix = `${Number(userId)}:`;
+  for (const key of _homeOverviewCache.keys()) {
+    if (key.startsWith(prefix)) _homeOverviewCache.delete(key);
+  }
+};
+
 export const getSuperHomeOverview = async ({ user = null, query = {} } = {}) => {
   const userId = user?.id || user?.userId || null;
   const locQuery = extractLocationQuery(query);
+  const forceFresh = query.fresh === '1' || query.fresh === 'true';
+  const locCacheKey = [
+    locQuery.lat != null ? Number(locQuery.lat).toFixed(2) : '',
+    locQuery.lng != null ? Number(locQuery.lng).toFixed(2) : '',
+    locQuery.city_id ?? locQuery.city_name ?? locQuery.city ?? '',
+    locQuery.locality_id ?? locQuery.locality_name ?? locQuery.locality ?? '',
+    locQuery.society_id ?? '',
+  ].join('|');
+  const cacheKey = `${userId || 'guest'}:${normalizeRole(user?.userRole)}:${locCacheKey}`;
+  if (!forceFresh) {
+    const cached = _homeOverviewCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < HOME_OVERVIEW_CACHE_TTL_MS) {
+      return cached.data;
+    }
+  }
   const hasExplicitLocation =
     locQuery.lat != null ||
     locQuery.lng != null ||
@@ -673,16 +702,7 @@ export const getSuperHomeOverview = async ({ user = null, query = {} } = {}) => 
       _viewerUserId: userId,
     }),
     loadSocietySection(userId),
-    effectiveLocQuery.lat != null && effectiveLocQuery.lng != null
-      ? eventService.getNearbyEvents({
-          lat: effectiveLocQuery.lat,
-          lng: effectiveLocQuery.lng,
-          radiusKm: effectiveLocQuery.radius_km || 50,
-          limit: 6,
-          user,
-          upcomingOnly: false,
-        })
-      : eventService.getUpcomingEvents({ limit: 6, user, upcomingOnly: false }),
+    eventService.getUpcomingEvents({ limit: 6, user, upcomingOnly: false }),
     resolveGroupsOverview(),
     userId ? getHomeFeed(userId, { limit: 3 }) : Promise.resolve({ timeline: [], posts: [] }),
   ]);
@@ -737,7 +757,7 @@ export const getSuperHomeOverview = async ({ user = null, query = {} } = {}) => 
   }
   const promoBanners = await loadPromoBanners(nearbyShops).catch(() => []);
 
-  return {
+  const payload = {
     generated_at: new Date().toISOString(),
     location_context: nearbyShopsPayload.location_context || effectiveLocQuery,
     user_context: userContext,
@@ -777,6 +797,11 @@ export const getSuperHomeOverview = async ({ user = null, query = {} } = {}) => 
       unreadNotifications: Number(activity.unreadNotifications || 0),
     },
   };
+  if (_homeOverviewCache.size > 200) {
+    _homeOverviewCache.clear();
+  }
+  _homeOverviewCache.set(cacheKey, { ts: Date.now(), data: payload });
+  return payload;
 };
 
 export const searchSuperHome = async ({ user = null, query = {} } = {}) => {

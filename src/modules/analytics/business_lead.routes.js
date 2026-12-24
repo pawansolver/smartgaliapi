@@ -5,8 +5,9 @@ import * as controller from './business_analytics.controller.js';
 
 const router = express.Router();
 
-// Resident submits a business inquiry / callback request
+// Resident submits & views their own business inquiries / callback requests
 router.post('/', optionalAuthenticate, controller.submitLead);
+router.get('/my', authenticate, controller.getMyCustomerLeads);
 
 // Business owner lead management
 router.get('/business/:businessId', authenticate, requireBusinessOwnerOrAdmin, requireBusinessOwnership, controller.getLeadsByBusiness);

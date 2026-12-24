@@ -71,11 +71,31 @@ export const getLeadsByBusiness = async (req, res) => {
   }
 };
 
+export const getMyCustomerLeads = async (req, res) => {
+  try {
+    const userId = req.user?.id || req.user?.userId;
+    if (!userId) {
+      return errorResponse(res, 401, 'Authentication required');
+    }
+    const leads = await businessAnalyticsService.listMyCustomerLeads(userId);
+    return successResponse(res, 200, 'Customer enquiries fetched', leads);
+  } catch (err) {
+    console.error('getMyCustomerLeads error:', err);
+    return errorResponse(res, err.statusCode || 500, err.message || 'Failed to fetch enquiries');
+  }
+};
+
 export const patchLeadStatus = async (req, res) => {
   try {
     const ownerUserId = isGlobalAdminUser(req.user) ? null : (req.user?.id || req.user?.userId || null);
     const status = req.body?.status;
-    const updated = await businessAnalyticsService.updateBusinessLeadStatus(req.params.id, status, ownerUserId);
+    const syncCustomer = req.body?.syncCustomer === true || req.body?.sync_customer === true;
+    const updated = await businessAnalyticsService.updateBusinessLeadStatus(
+      req.params.id,
+      status,
+      ownerUserId,
+      { syncCustomer }
+    );
     return successResponse(res, 200, 'Lead status updated', updated);
   } catch (err) {
     console.error('patchLeadStatus error:', err);

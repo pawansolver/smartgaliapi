@@ -1,6 +1,7 @@
 import express from 'express';
 import * as notificationController from './notification.controller.js';
 import { authenticate } from '../../middleware/auth.middleware.js';
+import { noCache } from '../../middleware/noCache.middleware.js';
 
 const router = express.Router();
 router.use(authenticate);
@@ -84,7 +85,7 @@ router.get('/', notificationController.getAllNotifications);
  *       200:
  *         description: The user's notification feed with unread count
  */
-router.get('/me', notificationController.getMyNotifications);
+router.get('/me', noCache, notificationController.getMyNotifications);
 
 /**
  * @swagger
@@ -96,7 +97,7 @@ router.get('/me', notificationController.getMyNotifications);
  *       200:
  *         description: The unread notification count
  */
-router.get('/me/unread-count', notificationController.getMyUnreadCount);
+router.get('/me/unread-count', noCache, notificationController.getMyUnreadCount);
 
 /**
  * @swagger

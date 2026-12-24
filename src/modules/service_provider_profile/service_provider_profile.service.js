@@ -5,6 +5,7 @@ import sequelize from '../../config/db.js';
 import { Op } from 'sequelize';
 import ServiceProviderProfile from './service_provider_profile.model.js';
 import ProviderDocument from './provider_document.model.js';
+import ProviderCredential from './provider_credential.model.js';
 import User from '../user/user.model.js';
 import UserProfile from '../userProfile/userProfile.model.js';
 import UserAddress from '../profile/user_address.model.js';
@@ -1198,6 +1199,7 @@ export const getMyEarnings = async (userId, query = {}) => {
       completedBookings,
       activeBookings,
       pendingBookings,
+      liveTotalBookings: liveCounts.totalBookings,
       liveActiveBookings: liveCounts.activeBookings,
       livePendingBookings: liveCounts.pendingBookings,
       cancelledBookings,
@@ -1588,13 +1590,18 @@ export const verifyProfile = async (id, { is_verified, verification_status, rema
   }
 
   const previousStatus = profile.verification_status;
+  const normalizedVerificationStatus =
+    (Boolean(is_verified) || verification_status === 'verified' || verification_status === 'approved')
+      ? 'verified'
+      : verification_status;
+  const normalizedIsVerified = Boolean(normalizedVerificationStatus === 'verified');
   await profile.update({
-    is_verified,
-    verification_status,
-    is_online: (Boolean(is_verified) && verification_status === 'verified')
+    is_verified: normalizedIsVerified,
+    verification_status: normalizedVerificationStatus,
+    is_online: (normalizedIsVerified && normalizedVerificationStatus === 'verified')
       ? !(profile.vacation_mode === true || profile.vacation_mode === 1)
       : false,
-    rejection_reason: is_verified ? null : (remarks || profile.rejection_reason || null),
+    rejection_reason: normalizedIsVerified ? null : (remarks || profile.rejection_reason || null),
     reviewed_by: adminUserId || null,
     reviewed_at: new Date(),
     updated_by: adminUserId,
@@ -2439,4 +2446,254 @@ export const updateMyNotificationPreferences = async (userId, notifData) => {
   } catch (_) {}
 
   return getMyNotificationPreferences(userId);
+};
+
+// ── Provider Qualifications & Trade Licenses CRUD ───────────────────────────
+
+let providerCredentialsSchemaPromise = null;
+
+export const ensureProviderCredentialsSchemaReady = async () => {
+  if (!providerCredentialsSchemaPromise) {
+    providerCredentialsSchemaPromise = (async () => {
+      await sequelize.query(`
+        CREATE TABLE IF NOT EXISTS provider_credentials (
+          id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+          provider_id BIGINT NOT NULL,
+          user_id BIGINT NOT NULL,
+          credential_type VARCHAR(30) NOT NULL DEFAULT 'qualification',
+          title VARCHAR(255) NOT NULL,
+          subtitle VARCHAR(255) NULL,
+          issuing_authority VARCHAR(255) NULL,
+          credential_number VARCHAR(120) NULL,
+          issue_date DATE NULL,
+          expiry_date DATE NULL,
+          status VARCHAR(40) NOT NULL DEFAULT 'under_review',
+          rejection_reason TEXT NULL,
+          verified_by BIGINT NULL,
+          verified_at DATETIME NULL,
+          is_active TINYINT(1) NOT NULL DEFAULT 1,
+          is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+          created_by BIGINT NULL,
+          updated_by BIGINT NULL,
+          remark TEXT NULL,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          deletedRemarks TEXT NULL,
+          INDEX idx_provider_cred_provider_type (provider_id, credential_type, is_deleted),
+          INDEX idx_provider_cred_user (user_id, is_deleted)
+        )
+      `);
+    })().catch((err) => {
+      providerCredentialsSchemaPromise = null;
+      throw err;
+    });
+  }
+  return providerCredentialsSchemaPromise;
+};
+
+const normalizeCredentialDateOnly = (raw) => {
+  if (raw === undefined) return undefined;
+  if (raw === null || String(raw).trim() === '') return null;
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toISOString().split('T')[0];
+};
+
+const formatProviderCredentialRow = (row) => {
+  const plain = row?.toJSON ? row.toJSON() : { ...row };
+  const type = String(plain.credential_type || 'qualification').toLowerCase() === 'license'
+    ? 'license'
+    : 'qualification';
+  return {
+    id: Number(plain.id),
+    provider_id: Number(plain.provider_id),
+    user_id: Number(plain.user_id),
+    credential_type: type,
+    credentialType: type,
+    title: plain.title || '',
+    qualification_name: type === 'qualification' ? (plain.title || '') : undefined,
+    license_name: type === 'license' ? (plain.title || '') : undefined,
+    subtitle: plain.subtitle || '',
+    certificate_name: type === 'qualification' ? (plain.subtitle || '') : undefined,
+    service_category: type === 'license' ? (plain.subtitle || '') : undefined,
+    issuing_authority: plain.issuing_authority || '',
+    credential_number: plain.credential_number || '',
+    certificate_number: type === 'qualification' ? (plain.credential_number || '') : undefined,
+    license_number: type === 'license' ? (plain.credential_number || '') : undefined,
+    issue_date: plain.issue_date || null,
+    expiry_date: plain.expiry_date || null,
+    status: plain.status || 'under_review',
+    rejection_reason: plain.rejection_reason || null,
+    verified_at: plain.verified_at || null,
+    created_at: plain.created_at || null,
+    updatedAt: plain.updatedAt || null,
+  };
+};
+
+export const getMyCredentials = async (userId, { type = null } = {}) => {
+  await ensureProviderCredentialsSchemaReady();
+  const profile = await getOrCreateProviderProfile(userId);
+  const where = { provider_id: profile.id, is_deleted: false };
+  if (type && ['qualification', 'license'].includes(String(type).toLowerCase())) {
+    where.credential_type = String(type).toLowerCase();
+  }
+  const rows = await ProviderCredential.findAll({
+    where,
+    order: [['created_at', 'DESC'], ['id', 'DESC']],
+  });
+  const items = rows.map(formatProviderCredentialRow);
+  return {
+    qualifications: items.filter((i) => i.credential_type === 'qualification'),
+    licenses: items.filter((i) => i.credential_type === 'license'),
+    items,
+  };
+};
+
+export const createMyCredential = async (userId, data = {}) => {
+  await ensureProviderCredentialsSchemaReady();
+  const profile = await getOrCreateProviderProfile(userId);
+
+  const rawType = String(data.credential_type || data.credentialType || data.type || '').toLowerCase().trim();
+  const hasLicenseFields = Boolean(data.license_name || data.licenseName || data.service_category || data.serviceCategory);
+  const credentialType = (rawType === 'license' || (!rawType && hasLicenseFields)) ? 'license' : 'qualification';
+
+  const title = String(
+    data.title ??
+    data.qualification_name ??
+    data.qualificationName ??
+    data.license_name ??
+    data.licenseName ??
+    ''
+  ).trim();
+  if (!title) {
+    const err = new Error('Credential title is required');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const subtitle = String(
+    data.subtitle ??
+    data.certificate_name ??
+    data.certificateName ??
+    data.service_category ??
+    data.serviceCategory ??
+    ''
+  ).trim() || null;
+
+  const issuingAuthority = String(data.issuing_authority ?? data.issuingAuthority ?? '').trim() || null;
+  const credentialNumber = String(
+    data.credential_number ??
+    data.credentialNumber ??
+    data.certificate_number ??
+    data.certificateNumber ??
+    data.license_number ??
+    data.licenseNumber ??
+    ''
+  ).trim() || null;
+
+  const issueDate = normalizeCredentialDateOnly(data.issue_date ?? data.issueDate) || new Date().toISOString().split('T')[0];
+  let expiryDate = normalizeCredentialDateOnly(data.expiry_date ?? data.expiryDate);
+  if (credentialType === 'license' && !expiryDate) {
+    const defaultExp = new Date();
+    defaultExp.setFullYear(defaultExp.getFullYear() + 3);
+    expiryDate = defaultExp.toISOString().split('T')[0];
+  }
+
+  const created = await ProviderCredential.create({
+    provider_id: profile.id,
+    user_id: userId,
+    credential_type: credentialType,
+    title,
+    subtitle,
+    issuing_authority: issuingAuthority,
+    credential_number: credentialNumber,
+    issue_date: issueDate,
+    expiry_date: expiryDate ?? null,
+    status: 'under_review',
+    created_by: userId,
+    created_at: new Date(),
+  });
+
+  await audit({
+    actorId: userId,
+    action: credentialType === 'license' ? 'PROVIDER_LICENSE_ADDED' : 'PROVIDER_QUALIFICATION_ADDED',
+    targetType: 'provider_credential',
+    targetId: created.id,
+    after: { credential_type: credentialType, title, credential_number: credentialNumber },
+  });
+
+  return formatProviderCredentialRow(created);
+};
+
+export const updateMyCredential = async (userId, credentialId, data = {}) => {
+  await ensureProviderCredentialsSchemaReady();
+  const profile = await getOrCreateProviderProfile(userId);
+  const existing = await ProviderCredential.findOne({
+    where: { id: credentialId, provider_id: profile.id, is_deleted: false },
+  });
+  if (!existing) return null;
+
+  const nextTitle = data.title ?? data.qualification_name ?? data.qualificationName ?? data.license_name ?? data.licenseName;
+  const nextSubtitle = data.subtitle ?? data.certificate_name ?? data.certificateName ?? data.service_category ?? data.serviceCategory;
+  const nextAuthority = data.issuing_authority ?? data.issuingAuthority;
+  const nextNumber = data.credential_number ?? data.credentialNumber ?? data.certificate_number ?? data.certificateNumber ?? data.license_number ?? data.licenseNumber;
+  const nextIssue = normalizeCredentialDateOnly(data.issue_date ?? data.issueDate);
+  const nextExpiry = normalizeCredentialDateOnly(data.expiry_date ?? data.expiryDate);
+
+  const patch = {
+    updated_by: userId,
+    updatedAt: new Date(),
+    status: 'under_review',
+    rejection_reason: null,
+  };
+  if (nextTitle !== undefined) {
+    const cleanedTitle = String(nextTitle).trim();
+    if (!cleanedTitle) {
+      const err = new Error('Credential title cannot be empty');
+      err.statusCode = 400;
+      throw err;
+    }
+    patch.title = cleanedTitle;
+  }
+  if (nextSubtitle !== undefined) patch.subtitle = String(nextSubtitle).trim() || null;
+  if (nextAuthority !== undefined) patch.issuing_authority = String(nextAuthority).trim() || null;
+  if (nextNumber !== undefined) patch.credential_number = String(nextNumber).trim() || null;
+  if (nextIssue !== undefined) patch.issue_date = nextIssue;
+  if (nextExpiry !== undefined) patch.expiry_date = nextExpiry;
+
+  await existing.update(patch);
+  await audit({
+    actorId: userId,
+    action: 'PROVIDER_CREDENTIAL_UPDATED',
+    targetType: 'provider_credential',
+    targetId: existing.id,
+    after: { title: existing.title, status: 'under_review' },
+  });
+
+  return formatProviderCredentialRow(existing);
+};
+
+export const deleteMyCredential = async (userId, credentialId) => {
+  await ensureProviderCredentialsSchemaReady();
+  const profile = await getOrCreateProviderProfile(userId);
+  const existing = await ProviderCredential.findOne({
+    where: { id: credentialId, provider_id: profile.id, is_deleted: false },
+  });
+  if (!existing) return null;
+
+  await existing.update({
+    is_deleted: true,
+    updated_by: userId,
+    updatedAt: new Date(),
+  });
+
+  await audit({
+    actorId: userId,
+    action: 'PROVIDER_CREDENTIAL_DELETED',
+    targetType: 'provider_credential',
+    targetId: existing.id,
+    before: { title: existing.title, credential_type: existing.credential_type },
+  });
+
+  return true;
 };

@@ -150,6 +150,41 @@ export const createEvent = async (eventData, creatorId, user = null) => {
   });
 };
 
+export const parseCompositeEventCursor = (cursor) => {
+  if (!cursor) return null;
+  const raw = String(cursor).trim();
+  if (!raw) return null;
+  if (raw.startsWith('offset:')) {
+    const off = Number(raw.slice(7));
+    if (Number.isFinite(off) && off >= 0) return { type: 'offset', offset: Math.floor(off) };
+    return null;
+  }
+  if (raw.includes(':')) {
+    const sepIdx = raw.lastIndexOf(':');
+    const msStr = raw.slice(0, sepIdx);
+    const idStr = raw.slice(sepIdx + 1);
+    const ms = Number(msStr);
+    const id = Number(idStr);
+    if (Number.isFinite(ms) && Number.isFinite(id) && id > 0) {
+      return { type: 'composite', startAt: new Date(ms), id };
+    }
+  }
+  const numId = Number(raw);
+  if (Number.isFinite(numId) && numId > 0) {
+    return { type: 'legacy_id', id: numId };
+  }
+  return null;
+};
+
+export const buildCompositeEventCursor = (event) => {
+  if (!event) return null;
+  const id = Number(event.id);
+  const startMs = event.start_at ? new Date(event.start_at).getTime() : NaN;
+  if (!Number.isFinite(id) || id <= 0) return null;
+  if (Number.isFinite(startMs)) return `${startMs}:${id}`;
+  return String(id);
+};
+
 export const getUpcomingEvents = async ({
   categoryId,
   eventType,
@@ -162,27 +197,28 @@ export const getUpcomingEvents = async ({
   user = null,
   upcomingOnly = false,
 }) => {
-  const where = {
+  const safeLimit = Math.min(100, Math.max(1, Number(limit) || 20));
+  const baseWhere = {
     is_deleted: false,
     status: EVENT_STATUS.PUBLISHED,
   };
 
   if (upcomingOnly) {
-    where[Op.and] = [
-      ...(where[Op.and] || []),
+    baseWhere[Op.and] = [
+      ...(baseWhere[Op.and] || []),
       Sequelize.literal('(Event.end_at >= NOW() OR (Event.end_at IS NULL AND Event.start_at >= NOW()))'),
     ];
   }
 
-  if (categoryId) where.category_id = categoryId;
-  if (eventType) where.event_type = eventType;
-  if (communityId) where.community_id = communityId;
+  if (categoryId) baseWhere.category_id = categoryId;
+  if (eventType) baseWhere.event_type = eventType;
+  if (communityId) baseWhere.community_id = communityId;
   const targetSocietyId = societyId || society_id;
-  if (targetSocietyId) where.society_id = targetSocietyId;
+  if (targetSocietyId) baseWhere.society_id = targetSocietyId;
 
   if (search && search.trim().length > 0) {
     const term = '%' + search.trim() + '%';
-    where[Op.or] = [
+    baseWhere[Op.or] = [
       { title: { [Op.like]: term } },
       { description: { [Op.like]: term } },
       { location: { [Op.like]: term } },
@@ -190,15 +226,57 @@ export const getUpcomingEvents = async ({
     ];
   }
 
-  if (cursor) {
-    where.id = { [Op.lt]: cursor };
+  const parsedCursor = parseCompositeEventCursor(cursor);
+  const where = { ...baseWhere };
+  let offset = 0;
+
+  if (parsedCursor?.type === 'offset') {
+    offset = parsedCursor.offset;
+  } else if (parsedCursor?.type === 'composite') {
+    where[Op.and] = [
+      ...(baseWhere[Op.and] || []),
+      {
+        [Op.or]: [
+          { start_at: { [Op.gt]: parsedCursor.startAt } },
+          {
+            start_at: parsedCursor.startAt,
+            id: { [Op.lt]: parsedCursor.id },
+          },
+        ],
+      },
+    ];
+  } else if (parsedCursor?.type === 'legacy_id') {
+    // Resolve the anchor event's start_at so legacy numeric cursors don't skip items
+    // when ordering by (start_at ASC, id DESC).
+    const anchor = await Event.findOne({
+      where: { id: parsedCursor.id },
+      attributes: ['id', 'start_at'],
+    });
+    if (anchor?.start_at) {
+      const anchorDate = new Date(anchor.start_at);
+      where[Op.and] = [
+        ...(baseWhere[Op.and] || []),
+        {
+          [Op.or]: [
+            { start_at: { [Op.gt]: anchorDate } },
+            {
+              start_at: anchorDate,
+              id: { [Op.lt]: Number(anchor.id) },
+            },
+          ],
+        },
+      ];
+    } else {
+      where.id = { [Op.lt]: parsedCursor.id };
+    }
   }
 
   const [totalCount, items] = await Promise.all([
-    !cursor ? Event.count({ where }) : Promise.resolve(null),
+    !cursor ? Event.count({ where: baseWhere }) : Promise.resolve(null),
     Event.findAll({
       where,
-      limit: Number(limit) + 1,
+      limit: safeLimit + 1,
+      offset,
       order: [['start_at', 'ASC'], ['id', 'DESC']],
       include: [
         { model: User, as: 'creator', attributes: ['userId', 'userName', 'email', 'phone'] },
@@ -208,9 +286,11 @@ export const getUpcomingEvents = async ({
     }),
   ]);
 
-  const hasMore = items.length > Number(limit);
-  const results = hasMore ? items.slice(0, Number(limit)) : items;
-  const nextCursor = hasMore && results.length > 0 ? results[results.length - 1].id.toString() : null;
+  const hasMore = items.length > safeLimit;
+  const results = hasMore ? items.slice(0, safeLimit) : items;
+  const nextCursor = hasMore && results.length > 0
+    ? `offset:${offset + results.length}`
+    : null;
 
   let enrichedResults = results.map((e) => e.toJSON ? e.toJSON() : e);
   if (user && user.id && enrichedResults.length > 0) {
@@ -236,7 +316,7 @@ export const getUpcomingEvents = async ({
     events: enrichedResults,
     nextCursor,
     hasMore,
-    total: totalCount != null ? Number(totalCount) : enrichedResults.length,
+    ...(totalCount != null ? { total: Number(totalCount) } : {}),
   };
 };
 
@@ -294,9 +374,9 @@ export const getNearbyEvents = async ({
   if (categoryId) where.category_id = categoryId;
   if (eventType) where.event_type = eventType;
 
-  if (cursor) {
-    where.id = { [Op.lt]: cursor };
-  }
+  const safeLimit = Math.min(100, Math.max(1, Number(limit) || 20));
+  const parsedCursor = parseCompositeEventCursor(cursor);
+  const offset = parsedCursor?.type === 'offset' ? parsedCursor.offset : 0;
 
   const [totalCount, items] = await Promise.all([
     !cursor ? Event.count({ where }) : Promise.resolve(null),
@@ -305,8 +385,9 @@ export const getNearbyEvents = async ({
         include: [[Sequelize.literal(distanceSql), 'distance_km']],
       },
       where,
-      limit: Number(limit) + 1,
-      order: [[Sequelize.literal('distance_km'), 'ASC'], ['start_at', 'ASC']],
+      limit: safeLimit + 1,
+      offset,
+      order: [[Sequelize.literal('distance_km'), 'ASC'], ['start_at', 'ASC'], ['id', 'DESC']],
       include: [
         { model: User, as: 'creator', attributes: ['userId', 'userName', 'email', 'phone'] },
         { model: Community, as: 'community', attributes: ['communityId', 'communityName', 'cover_image'] },
@@ -315,9 +396,11 @@ export const getNearbyEvents = async ({
     }),
   ]);
 
-  const hasMore = items.length > Number(limit);
-  const results = hasMore ? items.slice(0, Number(limit)) : items;
-  const nextCursor = hasMore && results.length > 0 ? results[results.length - 1].id.toString() : null;
+  const hasMore = items.length > safeLimit;
+  const results = hasMore ? items.slice(0, safeLimit) : items;
+  const nextCursor = hasMore && results.length > 0
+    ? `offset:${offset + results.length}`
+    : null;
 
   let enrichedResults = results.map((e) => {
     const json = e.toJSON ? e.toJSON() : e;

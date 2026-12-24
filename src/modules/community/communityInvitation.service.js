@@ -10,6 +10,8 @@ import { createEvent } from '../outbox/outbox.service.js';
 import { OUTBOX_EVENT_TYPES, OUTBOX_AGGREGATE_TYPES } from '../outbox/outbox.events.js';
 import { logCommunityAudit } from './community_audit_log.service.js';
 import { invalidateCommunityMemberCache } from './community.cache.js';
+import { emitNotification } from '../notification/notification.service.js';
+import { getIO } from '../../socket.js';
 
 export const getInviteableUsers = async (communityId, { search = '', page = 1, limit = 20 } = {}) => {
   const memberships = await CommunityMember.findAll({
@@ -102,6 +104,14 @@ export const sendInvitations = async (communityId, invitedBy, userIds) => sequel
   const validUserIds = new Set(validUsers.map((user) => Number(user.userId)));
   const results = [];
 
+  const inviter = await User.findByPk(invitedBy, {
+    attributes: ['userId', 'userName'],
+    include: [{ model: UserProfile, as: 'profile', attributes: ['fullName'], required: false }],
+    transaction,
+  });
+  const inviterName = inviter?.profile?.fullName || inviter?.userName || 'A member';
+  const createdInvitesForNotif = [];
+
   for (const userId of uniqueUserIds) {
     if (!validUserIds.has(userId)) continue;
     const membership = await CommunityMember.findOne({
@@ -116,6 +126,7 @@ export const sendInvitations = async (communityId, invitedBy, userIds) => sequel
     });
     results.push(invitation);
     if (created) {
+      createdInvitesForNotif.push({ invitationId: Number(invitation.id), userId });
       await createEvent({
         event_type: OUTBOX_EVENT_TYPES.COMMUNITY_INVITED || 'community.invited',
         aggregate_type: OUTBOX_AGGREGATE_TYPES.COMMUNITY || 'community',
@@ -132,6 +143,47 @@ export const sendInvitations = async (communityId, invitedBy, userIds) => sequel
         targetEntityId: invitation.id,
       }, { transaction });
     }
+  }
+
+  if (createdInvitesForNotif.length > 0) {
+    transaction.afterCommit(() => {
+      const io = (() => { try { return getIO(); } catch (_) { return null; } })();
+      for (const item of createdInvitesForNotif) {
+        emitNotification({
+          recipientId: item.userId,
+          actorId: Number(invitedBy),
+          type: 'community_invitation',
+          title: 'Community Invitation',
+          message: `${inviterName} invited you to join "${community.communityName}".`,
+          data: {
+            target: 'community_invitation',
+            communityId: Number(communityId),
+            communityName: community.communityName,
+            invitationId: item.invitationId,
+            inviterName,
+            status: 'pending',
+            profileRole: 'resident',
+          },
+          preferenceKey: 'community_chat',
+          sendPush: true,
+        }).catch(() => {});
+
+        if (io) {
+          io.to(`user:${item.userId}`).emit('community:invitation_received', {
+            communityId: Number(communityId),
+            communityName: community.communityName,
+            invitationId: item.invitationId,
+            inviterName,
+          });
+          io.to(`user_${item.userId}`).emit('community:invitation_received', {
+            communityId: Number(communityId),
+            communityName: community.communityName,
+            invitationId: item.invitationId,
+            inviterName,
+          });
+        }
+      }
+    });
   }
   return results;
 });

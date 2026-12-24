@@ -110,6 +110,30 @@ export const updateOrderStatus = async (req, res) => {
   }
 };
 
+export const markCodCollected = async (req, res) => {
+  try {
+    const existing = await orderService.findOrderByIdOrNumber(req.params.id);
+    if (!existing) {
+      return errorResponse(res, 404, 'Order not found.');
+    }
+
+    const allowed = await verifyMerchantOrAdminAccess(existing.business_id, req.user);
+    if (!allowed) {
+      return errorResponse(res, 403, 'Only the store owner or admin can mark COD cash collected.');
+    }
+
+    const updated = await orderService.markCodCollected(req.params.id, {
+      note: req.body?.note || null,
+      actorId: req.user?.id || null,
+    });
+
+    return successResponse(res, 200, 'COD payment marked as collected.', updated);
+  } catch (err) {
+    const code = err.statusCode || 400;
+    return errorResponse(res, code, err.message || 'Failed to mark COD collected.');
+  }
+};
+
 export const cancelOrderByCustomer = async (req, res) => {
   try {
     const existing = await orderService.findOrderByIdOrNumber(req.params.id);

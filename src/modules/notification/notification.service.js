@@ -661,6 +661,211 @@ export const mergeChatThreadNotificationPayload = ({
   };
 };
 
+const normalizePhoneTail = (raw) => {
+  const digits = String(raw || '').replace(/\D+/g, '');
+  if (!digits) return '';
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+};
+
+export const buildLeadCustomerKey = (rawData = {}) => {
+  const data = parseNotificationDataObj(rawData);
+  const explicitKey = String(data.customerKey || '').trim().toLowerCase();
+  if (explicitKey) return explicitKey;
+  const uid = data.customerUserId ?? data.customer_user_id ?? data.actorId ?? null;
+  if (uid != null && uid !== '' && Number.isInteger(Number(uid)) && Number(uid) > 0) {
+    return `uid:${Number(uid)}`;
+  }
+  const phoneTail = normalizePhoneTail(data.customerPhone ?? data.customer_phone);
+  if (phoneTail) return `phone:${phoneTail}`;
+  const nameKey = String(data.customerName ?? data.customer_name ?? data.actorName ?? '')
+    .trim()
+    .toLowerCase();
+  if (nameKey) return `name:${nameKey}`;
+  return '';
+};
+
+const extractPlainEnquiryText = (rawData = {}, fallbackMsg = '') => {
+  const d = parseNotificationDataObj(rawData);
+  const explicit = String(d.leadMessage ?? d.latestMessageText ?? '').trim();
+  if (explicit) return explicit;
+  let text = String(fallbackMsg || '').trim();
+  if (!text) return '';
+  const quotedMatch = text.match(/—\s*"([^"]+)"/);
+  if (quotedMatch && quotedMatch[1]) {
+    return quotedMatch[1].trim();
+  }
+  return text.replace(/\s*\([+\d\s-]{7,20}\)\s*$/, '').trim();
+};
+
+export const mergeLeadThreadNotificationPayload = ({
+  existingData = null,
+  existingTitle = null,
+  existingMessage = null,
+  existingCreatedAt = null,
+  incomingMessage = '',
+  incomingData = {},
+  businessId,
+  actorId = null,
+  actorName = null,
+  preferenceKey = null,
+} = {}) => {
+  const prevData = parseNotificationDataObj(existingData);
+  const nextDataObj = parseNotificationDataObj(incomingData);
+  const nowIso = new Date().toISOString();
+
+  const resolvedCustomerName = String(
+    nextDataObj.customerName ??
+      nextDataObj.customer_name ??
+      prevData.customerName ??
+      prevData.customer_name ??
+      actorName ??
+      'Resident Customer'
+  ).trim();
+  const resolvedCustomerPhone = String(
+    nextDataObj.customerPhone ??
+      nextDataObj.customer_phone ??
+      prevData.customerPhone ??
+      prevData.customer_phone ??
+      ''
+  ).trim();
+  const resolvedCustomerAvatar =
+    nextDataObj.customerAvatar ??
+    nextDataObj.customer_avatar ??
+    prevData.customerAvatar ??
+    prevData.customer_avatar ??
+    null;
+  const resolvedCustomerUserId =
+    nextDataObj.customerUserId ??
+    nextDataObj.customer_user_id ??
+    prevData.customerUserId ??
+    prevData.customer_user_id ??
+    actorId ??
+    null;
+  const resolvedCustomerKey =
+    buildLeadCustomerKey({
+      ...prevData,
+      ...nextDataObj,
+      customerUserId: resolvedCustomerUserId,
+      customerPhone: resolvedCustomerPhone,
+      customerName: resolvedCustomerName,
+    }) || `name:${resolvedCustomerName.toLowerCase()}`;
+
+  const normalizeEntry = (entry, fallbackTs) => {
+    if (!entry || typeof entry !== 'object') return null;
+    const msg = String(entry.message ?? entry.leadMessage ?? '').trim();
+    const inquiryType = String(entry.inquiryType ?? entry.inquiry_type ?? 'General Enquiry').trim();
+    const leadId = entry.leadId ?? entry.id ?? null;
+    const ts = entry.createdAt ?? entry.created_at ?? fallbackTs ?? nowIso;
+    if (!msg && leadId == null) return null;
+    return {
+      leadId: leadId != null && leadId !== '' ? Number(leadId) || leadId : null,
+      inquiryType,
+      message: msg || inquiryType,
+      createdAt: ts,
+    };
+  };
+
+  let entries = [];
+  if (Array.isArray(prevData.recentEnquiries) && prevData.recentEnquiries.length > 0) {
+    entries = prevData.recentEnquiries
+      .map((e) => normalizeEntry(e, existingCreatedAt))
+      .filter(Boolean);
+  } else if (existingTitle != null || existingMessage != null) {
+    const firstMsg = extractPlainEnquiryText(prevData, existingMessage);
+    const firstEntry = normalizeEntry(
+      {
+        leadId: prevData.leadId ?? prevData.latestLeadId ?? null,
+        inquiryType: prevData.inquiryType || 'General Enquiry',
+        message: firstMsg,
+        createdAt: existingCreatedAt || prevData.latestCreatedAt || nowIso,
+      },
+      existingCreatedAt
+    );
+    if (firstEntry) entries.push(firstEntry);
+  }
+
+  const incomingLeadIdRaw = nextDataObj.leadId ?? nextDataObj.latestLeadId ?? nextDataObj.id ?? null;
+  const incomingLeadId =
+    incomingLeadIdRaw != null && incomingLeadIdRaw !== ''
+      ? Number(incomingLeadIdRaw) || incomingLeadIdRaw
+      : null;
+  const incomingType = String(nextDataObj.inquiryType ?? nextDataObj.inquiry_type ?? 'General Enquiry').trim();
+  const incomingText = extractPlainEnquiryText(nextDataObj, incomingMessage);
+  const incomingEntry = normalizeEntry(
+    {
+      leadId: incomingLeadId,
+      inquiryType: incomingType,
+      message: incomingText,
+      createdAt: nextDataObj.createdAt ?? nextDataObj.latestCreatedAt ?? nowIso,
+    },
+    nowIso
+  );
+
+  const isDuplicateLead =
+    incomingLeadId != null &&
+    entries.some((e) => e.leadId != null && String(e.leadId) === String(incomingLeadId));
+  if (incomingEntry && !isDuplicateLead) {
+    entries.push(incomingEntry);
+  }
+
+  const trimmedEntries = entries.slice(-10);
+  const prevCount = existingTitle != null || existingMessage != null
+    ? Math.max(1, Number(prevData.enquiryCount || prevData.messageCount || entries.length || 1))
+    : 0;
+  const enquiryCount = Math.max(
+    trimmedEntries.length,
+    isDuplicateLead ? prevCount : prevCount + 1
+  );
+  const latestEntry = trimmedEntries[trimmedEntries.length - 1] || incomingEntry;
+  const latestText = String(latestEntry?.message || incomingText || '').trim();
+  const shortLatest =
+    latestText.length > 90 ? `${latestText.slice(0, 87)}...` : latestText;
+  const phonePart = resolvedCustomerPhone ? ` (${resolvedCustomerPhone})` : '';
+
+  const title =
+    enquiryCount > 1
+      ? `New Customer Enquiries: ${resolvedCustomerName} (${enquiryCount})`
+      : `New Customer Enquiry: ${resolvedCustomerName}`;
+  const message =
+    enquiryCount > 1
+      ? `${enquiryCount} enquiries • Latest: "${shortLatest || latestEntry?.inquiryType || 'Enquiry'}"${phonePart}`
+      : `${latestEntry?.inquiryType || incomingType}${shortLatest ? ` — "${shortLatest}"` : ''}${phonePart}`;
+
+  return {
+    title,
+    message,
+    data: {
+      ...prevData,
+      ...nextDataObj,
+      profileRole: 'business',
+      targetRole: 'business',
+      target: 'business_lead',
+      kind: 'business_lead_thread',
+      businessId: Number(businessId),
+      customerKey: resolvedCustomerKey,
+      customerUserId:
+        resolvedCustomerUserId != null && Number.isInteger(Number(resolvedCustomerUserId))
+          ? Number(resolvedCustomerUserId)
+          : resolvedCustomerUserId,
+      customerName: resolvedCustomerName,
+      customerPhone: resolvedCustomerPhone || null,
+      customerAvatar: resolvedCustomerAvatar || null,
+      inquiryType: latestEntry?.inquiryType || incomingType,
+      leadId: latestEntry?.leadId ?? incomingLeadId ?? prevData.leadId ?? null,
+      latestLeadId: latestEntry?.leadId ?? incomingLeadId ?? prevData.latestLeadId ?? null,
+      leadMessage: latestText || null,
+      latestCreatedAt: latestEntry?.createdAt || nowIso,
+      enquiryCount,
+      recentEnquiries: trimmedEntries,
+      actorId: actorId ?? prevData.actorId ?? null,
+      actorName: actorName ?? resolvedCustomerName,
+      ...(preferenceKey ? { preferenceKey } : {}),
+    },
+    enquiryCount,
+    recentEnquiries: trimmedEntries,
+  };
+};
+
 // Dual signature support for emitNotification
 export const emitNotification = async (firstArg, secondArg) => {
   let opts = {};
@@ -706,6 +911,24 @@ export const emitNotification = async (firstArg, secondArg) => {
       (rawDataObj.kind === 'chat_message' ||
         normalizedType === 'message' ||
         normalizedType === 'chat_message');
+
+    const rawLeadBizId = rawDataObj.businessId ?? rawDataObj.business_id ?? null;
+    const parsedLeadBizId =
+      rawLeadBizId != null && rawLeadBizId !== '' ? Number(rawLeadBizId) : null;
+    const leadCustomerKey = buildLeadCustomerKey({
+      ...rawDataObj,
+      ...(actorId != null && rawDataObj.customerUserId == null ? { customerUserId: actorId } : {}),
+      ...(actorName && !rawDataObj.customerName ? { customerName: actorName } : {}),
+    });
+    const isBusinessLeadThread =
+      !isChatThread &&
+      parsedLeadBizId != null &&
+      Number.isInteger(parsedLeadBizId) &&
+      parsedLeadBizId > 0 &&
+      Boolean(leadCustomerKey) &&
+      (normalizedType === 'business_lead' ||
+        normalizedType === 'lead' ||
+        rawDataObj.target === 'business_lead');
 
     let notification = null;
     let isUpdatedThread = false;
@@ -785,6 +1008,75 @@ export const emitNotification = async (firstArg, secondArg) => {
           data: merged.data,
         });
       }
+    } else if (isBusinessLeadThread) {
+      if (preferenceKey && preferenceColumns.has(preferenceKey)) {
+        const prefRow = await NotificationPreference.findOne({
+          where: { user_id: targetUserId, is_deleted: false },
+          attributes: [preferenceKey],
+        });
+        if (prefRow && prefRow[preferenceKey] === false) {
+          return null;
+        }
+      }
+
+      const unreadLeadRows = await Notification.findAll({
+        where: {
+          user_id: targetUserId,
+          is_read: false,
+          is_deleted: false,
+          type: { [Op.in]: ['business_lead', 'lead'] },
+        },
+        order: [['created_at', 'DESC'], ['id', 'DESC']],
+        limit: 40,
+      });
+      const existingLeadThread = unreadLeadRows.find((row) => {
+        const rowData = parseNotificationDataObj(row.data);
+        const rowBiz = Number(rowData.businessId ?? rowData.business_id ?? 0);
+        if (rowBiz !== parsedLeadBizId) return false;
+        return buildLeadCustomerKey(rowData) === leadCustomerKey;
+      });
+
+      const mergedLead = mergeLeadThreadNotificationPayload({
+        existingData: existingLeadThread?.data,
+        existingTitle: existingLeadThread?.title,
+        existingMessage: existingLeadThread?.message,
+        existingCreatedAt: existingLeadThread?.created_at,
+        incomingMessage: notifMessage,
+        incomingData: rawDataObj,
+        businessId: parsedLeadBizId,
+        actorId,
+        actorName,
+        preferenceKey,
+      });
+
+      pushTitle = mergedLead.title;
+      pushBody = mergedLead.message;
+      finalData = mergedLead.data;
+
+      if (existingLeadThread) {
+        const now = new Date();
+        await existingLeadThread.update({
+          title: mergedLead.title,
+          message: mergedLead.message,
+          data: mergedLead.data,
+          is_read: false,
+          created_at: now,
+          updated_by: actorId || targetUserId,
+          updatedAt: now,
+        });
+        notification = existingLeadThread;
+        isUpdatedThread = true;
+      } else {
+        notification = await createNotification({
+          user_id: targetUserId,
+          title: mergedLead.title,
+          message: mergedLead.message,
+          type,
+          is_read: false,
+          created_by: actorId,
+          data: mergedLead.data,
+        });
+      }
     } else {
       notification = await createNotification({
         user_id: targetUserId,
@@ -816,7 +1108,11 @@ export const emitNotification = async (firstArg, secondArg) => {
 
     // FCM push: fire-and-forget after DB write succeeds
     if (sendPush && notification) {
-      const collapseTag = isChatThread ? `chat_${parsedChatId}` : undefined;
+      const collapseTag = isChatThread
+        ? `chat_${parsedChatId}`
+        : isBusinessLeadThread
+          ? `lead_${parsedLeadBizId}_${leadCustomerKey}`
+          : undefined;
       const pushData = {
         type,
         ...finalData,
@@ -827,6 +1123,15 @@ export const emitNotification = async (firstArg, secondArg) => {
               chatId: String(parsedChatId),
               messageCount: String(finalData.messageCount || 1),
               recentMessages: JSON.stringify(finalData.recentMessages || [notifMessage]),
+            }
+          : {}),
+        ...(isBusinessLeadThread
+          ? {
+              type: 'business_lead',
+              kind: 'business_lead_thread',
+              businessId: String(parsedLeadBizId),
+              enquiryCount: String(finalData.enquiryCount || 1),
+              recentEnquiries: JSON.stringify(finalData.recentEnquiries || []),
             }
           : {}),
         actorId: String(actorId ?? ''),

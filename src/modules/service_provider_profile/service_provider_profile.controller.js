@@ -372,3 +372,57 @@ export const updateMyNotificationPreferences = async (req, res, next) => {
     next(error);
   }
 };
+
+export const getMyCredentials = async (req, res, next) => {
+  try {
+    const userId = req.user?.id || req.user?.userId;
+    const data = await serviceProviderProfileService.getMyCredentials(userId, { type: req.query?.type });
+    return successResponse(res, 200, 'Provider credentials fetched successfully', data);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const createMyCredential = async (req, res, next) => {
+  try {
+    const userId = req.user?.id || req.user?.userId;
+    const created = await serviceProviderProfileService.createMyCredential(userId, req.body);
+    return successResponse(res, 201, 'Provider credential saved successfully', created);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateMyCredential = async (req, res, next) => {
+  try {
+    const userId = req.user?.id || req.user?.userId;
+    const credentialId = parseInt(req.params.credentialId, 10);
+    if (!credentialId || isNaN(credentialId)) {
+      return errorResponse(res, 400, 'Invalid credential ID');
+    }
+    const updated = await serviceProviderProfileService.updateMyCredential(userId, credentialId, req.body);
+    if (!updated) {
+      return errorResponse(res, 404, 'Provider credential not found');
+    }
+    return successResponse(res, 200, 'Provider credential updated successfully', updated);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteMyCredential = async (req, res, next) => {
+  try {
+    const userId = req.user?.id || req.user?.userId;
+    const credentialId = parseInt(req.params.credentialId, 10);
+    if (!credentialId || isNaN(credentialId)) {
+      return errorResponse(res, 400, 'Invalid credential ID');
+    }
+    const deleted = await serviceProviderProfileService.deleteMyCredential(userId, credentialId);
+    if (!deleted) {
+      return errorResponse(res, 404, 'Provider credential not found');
+    }
+    return successResponse(res, 200, 'Provider credential deleted successfully', null);
+  } catch (error) {
+    next(error);
+  }
+};

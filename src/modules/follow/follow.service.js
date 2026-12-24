@@ -326,21 +326,57 @@ export const getFollowers = async (userId, { page = 1, limit = 20, currentUserId
 
   const trimmed = String(query || '').trim();
   const userWhere = { is_deleted: false, is_active: true };
+  const followWhere = { following_id: userId, status: 'accepted', is_deleted: false };
   if (trimmed) {
     userWhere[Op.or] = [
       { userName: { [Op.like]: `%${trimmed}%` } },
       { '$follower.profile.fullName$': { [Op.like]: `%${trimmed}%` } },
       { '$follower.profile.locationName$': { [Op.like]: `%${trimmed}%` } },
     ];
+    // Query matching User IDs first to avoid Sequelize nested-alias ON-clause SQL errors
+    const matchingUsers = await User.findAll({
+      attributes: ['userId'],
+      where: {
+        is_deleted: false,
+        is_active: true,
+        [Op.or]: [
+          { userName: { [Op.like]: `%${trimmed}%` } },
+          { '$profile.fullName$': { [Op.like]: `%${trimmed}%` } },
+          { '$profile.locationName$': { [Op.like]: `%${trimmed}%` } },
+        ],
+      },
+      include: [{
+        model: UserProfile,
+        as: 'profile',
+        attributes: [],
+        required: false,
+      }],
+      subQuery: false,
+      raw: true,
+    });
+    const matchedIds = matchingUsers.map((u) => Number(u.userId)).filter(Boolean);
+    if (matchedIds.length === 0) {
+      return {
+        total: 0,
+        page: safePage,
+        limit: safeLimit,
+        totalPages: 1,
+        hasMore: false,
+        followers: [],
+      };
+    }
+    followWhere.follower_id = { [Op.in]: matchedIds };
   }
 
   const { count, rows } = await Follow.findAndCountAll({
     where: { following_id: userId, status: 'accepted', is_deleted: false },
+    where: followWhere,
     include: [{
       model: User,
       as: 'follower',
       attributes: [...SAFE_USER_ATTRIBUTES, 'userRole'],
       where: userWhere,
+      where: { is_deleted: false, is_active: true },
       required: true,
       include: [{
         model: UserProfile,
@@ -415,21 +451,57 @@ export const getFollowing = async (userId, { page = 1, limit = 20, currentUserId
 
   const trimmed = String(query || '').trim();
   const userWhere = { is_deleted: false, is_active: true };
+  const followWhere = { follower_id: userId, status: 'accepted', is_deleted: false };
   if (trimmed) {
     userWhere[Op.or] = [
       { userName: { [Op.like]: `%${trimmed}%` } },
       { '$following.profile.fullName$': { [Op.like]: `%${trimmed}%` } },
       { '$following.profile.locationName$': { [Op.like]: `%${trimmed}%` } },
     ];
+    // Query matching User IDs first to avoid Sequelize nested-alias ON-clause SQL errors
+    const matchingUsers = await User.findAll({
+      attributes: ['userId'],
+      where: {
+        is_deleted: false,
+        is_active: true,
+        [Op.or]: [
+          { userName: { [Op.like]: `%${trimmed}%` } },
+          { '$profile.fullName$': { [Op.like]: `%${trimmed}%` } },
+          { '$profile.locationName$': { [Op.like]: `%${trimmed}%` } },
+        ],
+      },
+      include: [{
+        model: UserProfile,
+        as: 'profile',
+        attributes: [],
+        required: false,
+      }],
+      subQuery: false,
+      raw: true,
+    });
+    const matchedIds = matchingUsers.map((u) => Number(u.userId)).filter(Boolean);
+    if (matchedIds.length === 0) {
+      return {
+        total: 0,
+        page: safePage,
+        limit: safeLimit,
+        totalPages: 1,
+        hasMore: false,
+        following: [],
+      };
+    }
+    followWhere.following_id = { [Op.in]: matchedIds };
   }
 
   const { count, rows } = await Follow.findAndCountAll({
     where: { follower_id: userId, status: 'accepted', is_deleted: false },
+    where: followWhere,
     include: [{
       model: User,
       as: 'following',
       attributes: [...SAFE_USER_ATTRIBUTES, 'userRole'],
       where: userWhere,
+      where: { is_deleted: false, is_active: true },
       required: true,
       include: [{
         model: UserProfile,

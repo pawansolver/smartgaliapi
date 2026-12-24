@@ -8,6 +8,7 @@ import {
   requireAuthenticatedNonGuest,
 } from '../../middleware/auth.middleware.js';
 import { validateBody } from '../../middleware/validation.middleware.js';
+import { noCache } from '../../middleware/noCache.middleware.js';
 import {
   createBookingSchema,
   cancelBookingSchema,
@@ -40,21 +41,21 @@ router.post('/razorpay/webhook', serviceBookingController.handleRazorpayWebhook)
 
 router.get('/available-slots/:listingId', serviceBookingController.getAvailableSlotsForListing);
 router.post('/', authenticate, requireAuthenticatedNonGuest, validateBody(createBookingSchema), serviceBookingController.createBooking);
-router.get('/my', authenticate, requireAuthenticatedNonGuest, serviceBookingController.getMyResidentBookings);
+router.get('/my', noCache, authenticate, requireAuthenticatedNonGuest, serviceBookingController.getMyResidentBookings);
 
 // ── Provider Endpoints ────────────────────────────────────────────────────────
 
-router.get('/provider/requests', authenticate, requireProviderOrAdmin, serviceBookingController.getProviderRequests);
-router.get('/provider/bookings', authenticate, requireProviderOrAdmin, serviceBookingController.getProviderBookings);
+router.get('/provider/requests', noCache, authenticate, requireProviderOrAdmin, serviceBookingController.getProviderRequests);
+router.get('/provider/bookings', noCache, authenticate, requireProviderOrAdmin, serviceBookingController.getProviderBookings);
 
 // ── Admin Monitoring ─────────────────────────────────────────────────────────
 
-router.get('/admin/all', authenticate, requireGlobalAdmin, serviceBookingController.getAdminAllBookings);
+router.get('/admin/all', noCache, authenticate, requireGlobalAdmin, serviceBookingController.getAdminAllBookings);
 
 // ── Booking Detail & Timeline ────────────────────────────────────────────────
 
-router.get('/:id', authenticate, requireAuthenticatedNonGuest, serviceBookingController.getBookingById);
-router.get('/:id/timeline', authenticate, requireAuthenticatedNonGuest, serviceBookingController.getBookingTimeline);
+router.get('/:id', noCache, authenticate, requireAuthenticatedNonGuest, serviceBookingController.getBookingById);
+router.get('/:id/timeline', noCache, authenticate, requireAuthenticatedNonGuest, serviceBookingController.getBookingTimeline);
 
 // ── Lifecycle State Machine Transitions ──────────────────────────────────────
 

@@ -11,6 +11,7 @@ import BusinessAnalyticsEvent from './business_analytics_event.model.js';
 import BusinessDailyMetric from './business_daily_metric.model.js';
 import BusinessLead, { LEAD_STATUSES } from './business_lead.model.js';
 import User from '../user/user.model.js';
+import UserProfile from '../userProfile/userProfile.model.js';
 import { getIO } from '../../socket.js';
 import { emitNotification } from '../notification/notification.service.js';
 import {
@@ -516,6 +517,32 @@ const digitsLast10 = (rawPhone) => {
   return digits.slice(-10);
 };
 
+const resolveUserAvatarsByIds = async (userIds = []) => {
+  const map = new Map();
+  try {
+    const cleanIds = [
+      ...new Set(
+        userIds
+          .map((id) => Number(id))
+          .filter((id) => Number.isInteger(id) && id > 0)
+      ),
+    ];
+    if (cleanIds.length === 0) return map;
+    const profiles = await UserProfile.findAll({
+      where: { user_id: { [Op.in]: cleanIds }, is_deleted: false },
+      attributes: ['user_id', 'avatarUrl', 'fullName'],
+      raw: true,
+    }).catch(() => []);
+    for (const p of profiles) {
+      const uid = Number(p.user_id);
+      if (uid > 0 && p.avatarUrl) {
+        map.set(uid, p.avatarUrl);
+      }
+    }
+  } catch (_) {}
+  return map;
+};
+
 const resolveUsersByPhoneList = async (phones = []) => {
   const map = new Map();
   try {
@@ -534,18 +561,24 @@ const resolveUsersByPhoneList = async (phones = []) => {
       },
       attributes: ['userId', 'userName', 'phone'],
     });
+    const matchedIds = users.map((u) => Number(u.userId)).filter((id) => id > 0);
+    const avatarMap = matchedIds.length > 0 ? await resolveUserAvatarsByIds(matchedIds) : new Map();
     for (const u of users) {
-      const plain = u.toJSON ? u.toJSON() : u;
+      const plain = u.toJSON ? u.toJSON() : { ...u };
+      const uid = Number(plain.userId);
       const d10 = digitsLast10(plain.phone);
       if (d10 && !map.has(d10)) {
-        map.set(d10, plain);
+        map.set(d10, {
+          ...plain,
+          avatarUrl: avatarMap.get(uid) || null,
+        });
       }
     }
   } catch (_) {}
   return map;
 };
 
-const formatBusinessLead = (leadInst, phoneUserMap = null) => {
+const formatBusinessLead = (leadInst, phoneUserMap = null, avatarByUserId = null) => {
   if (!leadInst) return null;
   const r = leadInst.toJSON ? leadInst.toJSON() : { ...leadInst };
   const phoneKey = digitsLast10(r.customer_phone ?? r.customerPhone);
@@ -556,6 +589,14 @@ const formatBusinessLead = (leadInst, phoneUserMap = null) => {
       : matchedUser?.userId != null
         ? Number(matchedUser.userId)
         : null;
+  const resolvedCustomerAvatar =
+    r.customer_avatar ??
+    r.customerAvatar ??
+    (resolvedCustomerUserId != null && avatarByUserId
+      ? avatarByUserId.get(resolvedCustomerUserId)
+      : null) ??
+    matchedUser?.avatarUrl ??
+    null;
   const created = r.created_at ?? r.createdAt ?? new Date();
   return {
     ...r,
@@ -566,6 +607,8 @@ const formatBusinessLead = (leadInst, phoneUserMap = null) => {
     customerUserId: resolvedCustomerUserId,
     customer_name: r.customer_name || matchedUser?.userName || 'Resident Customer',
     customerName: r.customer_name || matchedUser?.userName || 'Resident Customer',
+    customer_avatar: resolvedCustomerAvatar,
+    customerAvatar: resolvedCustomerAvatar,
     customer_phone: r.customer_phone || '',
     customerPhone: r.customer_phone || '',
     inquiry_type: r.inquiry_type || 'General Enquiry',
@@ -656,7 +699,8 @@ export const createBusinessLead = async (payload, viewerUserId = null) => {
     viewerUserId: resolvedUserId,
   }).catch(() => {});
 
-  const formattedLead = formatBusinessLead(created);
+  const avatarMap = resolvedUserId ? await resolveUserAvatarsByIds([resolvedUserId]) : null;
+  const formattedLead = formatBusinessLead(created, null, avatarMap);
   emitLeadSocketEvent('lead:created', formattedLead, business.userId || null);
 
   // Emit real-time & persistent Business Owner notification
@@ -681,6 +725,7 @@ export const createBusinessLead = async (payload, viewerUserId = null) => {
         customerUserId: resolvedUserId,
         customerName: created.customer_name,
         customerPhone: created.customer_phone || null,
+        customerAvatar: formattedLead.customer_avatar || null,
         inquiryType: created.inquiry_type,
         leadMessage: created.message || null,
         target: 'business_lead',
@@ -704,10 +749,62 @@ export const listBusinessLeads = async (businessId) => {
     .filter((r) => !r.customer_user_id && r.customer_phone)
     .map((r) => r.customer_phone);
   const userMap = await resolveUsersByPhoneList(missingPhones);
-  return rows.map((row) => formatBusinessLead(row, userMap));
+  const userIds = new Set();
+  for (const r of rows) {
+    if (r.customer_user_id != null) userIds.add(Number(r.customer_user_id));
+  }
+  for (const u of userMap.values()) {
+    if (u?.userId != null) userIds.add(Number(u.userId));
+  }
+  const avatarByUserId = await resolveUserAvatarsByIds([...userIds]);
+  return rows.map((row) => formatBusinessLead(row, userMap, avatarByUserId));
 };
 
-export const updateBusinessLeadStatus = async (leadId, newStatus, ownerUserId = null) => {
+export const listMyCustomerLeads = async (customerUserId) => {
+  await ensureBusinessAnalyticsTables();
+  const uid = Number(customerUserId);
+  if (!Number.isInteger(uid) || uid <= 0) return [];
+
+  const rows = await BusinessLead.findAll({
+    where: { customer_user_id: uid, is_deleted: false },
+    order: [['created_at', 'DESC'], ['id', 'DESC']],
+    limit: 100,
+  });
+  if (rows.length === 0) return [];
+
+  const bizIds = [...new Set(rows.map((r) => Number(r.business_id)).filter(Boolean))];
+  const businesses = bizIds.length
+    ? await BusinessProfile.findAll({
+        where: { id: { [Op.in]: bizIds }, is_deleted: false },
+        attributes: ['id', 'businessName', 'logo_url', 'address', 'is_open', 'phone'],
+      })
+    : [];
+  const bizMap = new Map(
+    businesses.map((b) => {
+      const p = b.toJSON ? b.toJSON() : b;
+      return [Number(p.id), p];
+    })
+  );
+
+  return rows.map((row) => {
+    const formatted = formatBusinessLead(row, new Map());
+    const biz = bizMap.get(Number(row.business_id)) || null;
+    const rawStatus = String(row.status || 'NEW').toUpperCase();
+    const displayStatus = rawStatus === 'NEW' ? 'Pending' : rawStatus === 'CONTACTED' || rawStatus === 'REPLIED' || rawStatus === 'CLOSED' || rawStatus === 'WON' ? 'Replied' : rawStatus;
+    return {
+      ...formatted,
+      businessName: biz?.businessName || 'Local Business',
+      businessLogo: biz?.logo_url || null,
+      businessAddress: biz?.address || null,
+      businessPhone: biz?.phone || null,
+      isOpen: biz ? Boolean(biz.is_open) : true,
+      displayStatus,
+      reply: row.remark || null,
+    };
+  });
+};
+
+export const updateBusinessLeadStatus = async (leadId, newStatus, ownerUserId = null, options = {}) => {
   await ensureBusinessAnalyticsTables();
   const normalized = String(newStatus || '').trim().toUpperCase();
   if (!LEAD_STATUSES.includes(normalized)) {
@@ -743,11 +840,57 @@ export const updateBusinessLeadStatus = async (leadId, newStatus, ownerUserId = 
   lead.updated_by = ownerUserId ? Number(ownerUserId) : null;
   await lead.save();
 
+  const syncedLeadIds = [Number(lead.id)];
+  if (options?.syncCustomer === true) {
+    const siblingFilters = [];
+    if (lead.customer_user_id != null && Number(lead.customer_user_id) > 0) {
+      siblingFilters.push({ customer_user_id: Number(lead.customer_user_id) });
+    }
+    const phone10 = digitsLast10(lead.customer_phone);
+    if (phone10) {
+      siblingFilters.push({ customer_phone: { [Op.like]: `%${phone10}` } });
+    }
+    if (siblingFilters.length === 0 && lead.customer_name) {
+      siblingFilters.push({ customer_name: lead.customer_name });
+    }
+    if (siblingFilters.length > 0) {
+      const siblings = await BusinessLead.findAll({
+        where: {
+          business_id: lead.business_id,
+          is_deleted: false,
+          id: { [Op.ne]: lead.id },
+          [Op.or]: siblingFilters,
+        },
+        attributes: ['id'],
+      });
+      if (siblings.length > 0) {
+        const siblingIds = siblings.map((s) => Number(s.id));
+        await BusinessLead.update(
+          {
+            status: normalized,
+            updated_by: ownerUserId ? Number(ownerUserId) : null,
+          },
+          {
+            where: { id: { [Op.in]: siblingIds }, business_id: lead.business_id, is_deleted: false },
+          }
+        );
+        syncedLeadIds.push(...siblingIds);
+      }
+    }
+  }
+
   await cacheDelPattern(`analytics:biz:${lead.business_id}:*`).catch(() => {});
   const userMap = !lead.customer_user_id && lead.customer_phone
     ? await resolveUsersByPhoneList([lead.customer_phone])
     : null;
-  const formatted = formatBusinessLead(lead, userMap);
+  const uid = lead.customer_user_id != null
+    ? Number(lead.customer_user_id)
+    : userMap?.get(digitsLast10(lead.customer_phone))?.userId;
+  const avatarMap = uid ? await resolveUserAvatarsByIds([uid]) : null;
+  const formatted = {
+    ...formatBusinessLead(lead, userMap, avatarMap),
+    syncedLeadIds,
+  };
   emitLeadSocketEvent('lead:updated', formatted, bizOwnerUserId);
   return formatted;
 };

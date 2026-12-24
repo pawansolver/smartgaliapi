@@ -12,6 +12,25 @@ import { audit } from '../audit_log/audit_log.service.js';
 import { isGlobalAdminUser } from '../../middleware/auth.middleware.js';
 import { logger } from '../../utils/logger.js';
 
+export const stripReviewMetaTags = (raw) => {
+  if (raw == null) return '';
+  return String(raw)
+    .replace(/\s*\[Quality:[^\]]*\]/gi, '')
+    .replace(/\s*\[Highlights:[^\]]*\]/gi, '')
+    .replace(/\s*\[Photos:[^\]]*\]/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+};
+
+const formatReviewNotificationMessage = (rating, comment) => {
+  const clean = stripReviewMetaTags(comment);
+  if (!clean) {
+    return `You received a ${rating}-star review.`;
+  }
+  const snippet = clean.length > 80 ? `${clean.slice(0, 80).trimEnd()}...` : clean;
+  return `You received a ${rating}-star review: "${snippet}"`;
+};
+
 const recalculateListingAndProviderRatings = async (providerId, listingId, transaction) => {
   if (providerId) {
     const providerReviews = await ServiceReview.findAll({
@@ -86,7 +105,7 @@ export const createReview = async ({
   badges = null,
 }, actorUser) => {
   const actorId = actorUser?.id || actorUser?.userId;
-  const isAdmin = isGlobalAdminUser(actorUser) || Number(actorId) === 391;
+  const isAdmin = isGlobalAdminUser(actorUser);
   const targetListingId = listing_id || service_id || null;
 
   return await sequelize.transaction(async (t) => {
@@ -183,14 +202,15 @@ export const createReview = async ({
     setImmediate(async () => {
       try {
         const providerProfile = await ServiceProviderProfile.findByPk(providerId);
-        const provUserId = Number(providerProfile?.user_id || 391);
+        const provUserId = Number(providerProfile?.user_id || 0);
+        if (!provUserId) return;
 
         await emitNotification({
           recipientId: provUserId,
           actorId,
           type: 'service_review',
           title: existingReview ? 'Service Review Updated' : 'New Service Review Received',
-          message: `You received a ${rating}-star review: "${String(comment || '').slice(0, 80)}..."`,
+          message: formatReviewNotificationMessage(rating, comment),
           data: {
             target: 'review',
             reviewId: Number(review.id),
@@ -337,12 +357,7 @@ export const getAllReviews = async ({ listing_id, service_id, provider_id, booki
   if (user_id) where.user_id = Number(user_id);
 
   if (provider_id) {
-    const provIdNum = Number(provider_id);
-    if (provIdNum === 14 || provIdNum === 2) {
-      where.provider_id = { [Op.in]: [14, 2] };
-    } else {
-      where.provider_id = provIdNum;
-    }
+    where.provider_id = Number(provider_id);
   }
 
   const offset = (Number(page) - 1) * Number(limit);
@@ -513,7 +528,7 @@ export const updateReview = async (
   actorUser,
 ) => {
   const actorId = actorUser?.id || actorUser?.userId;
-  const isAdmin = isGlobalAdminUser(actorUser) || Number(actorId) === 391;
+  const isAdmin = isGlobalAdminUser(actorUser);
 
   return await sequelize.transaction(async (t) => {
     const review = await ServiceReview.findOne({
@@ -582,7 +597,8 @@ export const updateReview = async (
         const providerProfile = review.provider_id
           ? await ServiceProviderProfile.findByPk(review.provider_id)
           : null;
-        const provUserId = Number(providerProfile?.user_id || 391);
+        const provUserId = Number(providerProfile?.user_id || 0);
+        if (!provUserId) return;
         const io = getIO();
         if (io) {
           const parsedMeta = parseReviewAspectAndMeta({
@@ -616,7 +632,7 @@ export const updateReview = async (
 
 export const softDeleteReview = async (id, deletedRemarks, actorUser) => {
   const actorId = actorUser?.id || actorUser?.userId;
-  const isAdmin = isGlobalAdminUser(actorUser) || Number(actorId) === 391;
+  const isAdmin = isGlobalAdminUser(actorUser);
 
   return await sequelize.transaction(async (t) => {
     const review = await ServiceReview.findOne({

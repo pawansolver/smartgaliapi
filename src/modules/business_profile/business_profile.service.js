@@ -824,6 +824,12 @@ export const getNearbyBusinesses = async (query = {}) => {
 
   let cacheEntryKey = null;
   if (!query._skipCache) {
+  const forceBypassCache =
+    query._skipCache ||
+    query.fresh === '1' ||
+    query.fresh === 'true' ||
+    query.bypass_cache === 'true';
+  if (!forceBypassCache) {
     const cacheRes = await getCachedSearchPayload('businesses_nearby', {
       viewer: query._viewerUserId || 'anon',
       lat: loc.latitude,

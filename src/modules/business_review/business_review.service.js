@@ -1,12 +1,36 @@
-import { fn, col } from 'sequelize';
+import { Op, fn, col } from 'sequelize';
 import sequelize from '../../config/db.js';
 import BusinessReview from './business_review.model.js';
 import BusinessProfile from '../business_profile/business_profile.model.js';
 import User from '../user/user.model.js';
+import UserProfile from '../userProfile/userProfile.model.js';
 import { emitNotification } from '../notification/notification.service.js';
 import { isGlobalAdminUser } from '../../middleware/auth.middleware.js';
 
 const USER_PUBLIC_ATTRS = ['userId', 'userName', 'email'];
+
+const loadUserProfileMap = async (userIds = []) => {
+  const map = new Map();
+  try {
+    const cleanIds = [
+      ...new Set(
+        userIds
+          .map((id) => Number(id))
+          .filter((id) => Number.isInteger(id) && id > 0)
+      ),
+    ];
+    if (cleanIds.length === 0) return map;
+    const profiles = await UserProfile.findAll({
+      where: { user_id: { [Op.in]: cleanIds }, is_deleted: false },
+      attributes: ['user_id', 'avatarUrl', 'fullName'],
+      raw: true,
+    });
+    for (const p of profiles) {
+      map.set(Number(p.user_id), p);
+    }
+  } catch (_) {}
+  return map;
+};
 
 let reviewSchemaPromise = null;
 export const ensureBusinessReviewSchemaReady = async () => {
@@ -29,7 +53,7 @@ export const ensureBusinessReviewSchemaReady = async () => {
             await sequelize.query(`ALTER TABLE business_reviews ADD COLUMN ${colName} ${colDef}`);
           }
         }
-      } catch (_) {}
+      } catch (_) { }
     })();
   }
   return reviewSchemaPromise;
@@ -45,7 +69,7 @@ const parseJsonField = (raw, fallback) => {
   }
 };
 
-const formatReview = (inst, viewerUserId = null) => {
+const formatReview = (inst, viewerUserId = null, profileMap = null) => {
   if (!inst) return null;
   const r = inst.toJSON ? inst.toJSON() : { ...inst };
   const created = r.created_at ?? r.createdAt ?? null;
@@ -58,6 +82,16 @@ const formatReview = (inst, viewerUserId = null) => {
     r.user_id != null
       ? Number(r.user_id)
       : (r.user?.userId != null ? Number(r.user.userId) : null);
+  const profile = reviewUserId && profileMap ? profileMap.get(reviewUserId) : null;
+  const resolvedAvatar =
+    r.userAvatar ??
+    r.user_avatar ??
+    profile?.avatarUrl ??
+    null;
+  const resolvedUserName =
+    r.user?.userName ||
+    profile?.fullName ||
+    'SmartGali Resident';
   const viewerIdNum = viewerUserId != null ? Number(viewerUserId) : null;
   const isMine = Boolean(viewerIdNum && reviewUserId && viewerIdNum === reviewUserId);
   const photos = parseJsonField(r.photos, []);
@@ -68,9 +102,13 @@ const formatReview = (inst, viewerUserId = null) => {
   return {
     ...r,
     businessId: Number(r.business_id),
+    businessName: r.business?.businessName || r.business?.business_name || null,
+    businessLogo: r.business?.logo_url || null,
     userId: reviewUserId,
     user_id: reviewUserId,
-    userName: r.user?.userName || 'SmartGali Resident',
+    userName: resolvedUserName,
+    userAvatar: resolvedAvatar,
+    user_avatar: resolvedAvatar,
     photos: Array.isArray(photos) ? photos : [],
     aspects: aspects && typeof aspects === 'object' ? aspects : null,
     highlights: Array.isArray(highlights) ? highlights : [],
@@ -117,9 +155,9 @@ export const createReview = async (reviewData = {}) => {
     reviewData.allowMultiple === true
       ? null
       : await BusinessReview.findOne({
-          where: { business_id: businessId, user_id: userId, is_deleted: false },
-          order: [['id', 'DESC']],
-        });
+        where: { business_id: businessId, user_id: userId, is_deleted: false },
+        order: [['id', 'DESC']],
+      });
 
   let savedRow;
   let wasUpdated = false;
@@ -180,7 +218,7 @@ export const createReview = async (reviewData = {}) => {
         sendPush: true,
       });
     }
-  } catch (_) {}
+  } catch (_) { }
 
   return fullReview;
 };
@@ -200,12 +238,13 @@ export const getAllReviews = async (filters = {}, viewerUserId = null) => {
   const rows = await BusinessReview.findAll({
     where,
     include: [
-      { model: BusinessProfile, as: 'business', attributes: ['id', 'businessName'], required: false },
+      { model: BusinessProfile, as: 'business', attributes: ['id', 'businessName', 'logo_url'], required: false },
       { model: User, as: 'user', attributes: USER_PUBLIC_ATTRS, required: false },
     ],
     order: [['id', 'DESC']],
   });
-  return rows.map((row) => formatReview(row, viewerUserId));
+  const profileMap = await loadUserProfileMap(rows.map((row) => row.user_id));
+  return rows.map((row) => formatReview(row, viewerUserId, profileMap));
 };
 
 export const getReviewsByBusinessId = async (businessId, viewerUserId = null) => {
@@ -248,11 +287,12 @@ export const getReviewById = async (id, viewerUserId = null) => {
   const review = await BusinessReview.findOne({
     where: { id, is_deleted: false },
     include: [
-      { model: BusinessProfile, as: 'business', attributes: ['id', 'businessName'], required: false },
+      { model: BusinessProfile, as: 'business', attributes: ['id', 'businessName', 'logo_url'], required: false },
       { model: User, as: 'user', attributes: USER_PUBLIC_ATTRS, required: false },
     ],
   });
-  return formatReview(review, viewerUserId);
+  const profileMap = review?.user_id ? await loadUserProfileMap([review.user_id]) : null;
+  return formatReview(review, viewerUserId, profileMap);
 };
 
 export const updateReview = async (id, updateData = {}, actorUser = null) => {
@@ -354,7 +394,7 @@ export const replyToReview = async (id, replyText, actorUser = null) => {
         target: 'business_review',
       },
       sendPush: true,
-    }).catch(() => {});
+    }).catch(() => { });
   }
 
   return await getReviewById(review.id, actorId ?? null);

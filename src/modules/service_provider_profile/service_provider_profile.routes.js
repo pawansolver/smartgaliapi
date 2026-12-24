@@ -3,6 +3,7 @@ import * as serviceProviderProfileController from './service_provider_profile.co
 import { authenticate, optionalAuthenticate, requireGlobalAdmin, requireProviderOrAdmin } from '../../middleware/auth.middleware.js';
 import { validateBody } from '../../middleware/validation.middleware.js';
 import { uploadProviderDocument } from '../../utils/fileUpload.js';
+import { noCache } from '../../middleware/noCache.middleware.js';
 import {
   updateOperationalPreferencesSchema,
   updateNotificationPreferencesSchema,
@@ -12,6 +13,8 @@ import {
   verifyProviderSchema,
   uploadProviderDocumentSchema,
   verifyProviderDocumentSchema,
+  createProviderCredentialSchema,
+  updateProviderCredentialSchema,
 } from './service_provider_profile.validation.js';
 
 const router = express.Router();
@@ -55,32 +58,39 @@ const extractUploadedDoc = (req, res, next) => {
 
 // â”€â”€ Provider Own Workspace Routes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-router.get('/me', authenticate, requireProviderOrAdmin, serviceProviderProfileController.getMyProfile);
+router.get('/me', noCache, authenticate, requireProviderOrAdmin, serviceProviderProfileController.getMyProfile);
 router.put('/me', authenticate, requireProviderOrAdmin, validateBody(updateProviderProfileSchema), serviceProviderProfileController.updateMyProfile);
 
-router.get('/me/service-area', authenticate, requireProviderOrAdmin, serviceProviderProfileController.getMyServiceArea);
+router.get('/me/service-area', noCache, authenticate, requireProviderOrAdmin, serviceProviderProfileController.getMyServiceArea);
 router.put('/me/service-area', authenticate, requireProviderOrAdmin, validateBody(updateServiceAreaSchema), serviceProviderProfileController.updateMyServiceArea);
 
-router.get('/me/availability', authenticate, requireProviderOrAdmin, serviceProviderProfileController.getMyAvailability);
+router.get('/me/availability', noCache, authenticate, requireProviderOrAdmin, serviceProviderProfileController.getMyAvailability);
 router.put('/me/availability', authenticate, requireProviderOrAdmin, validateBody(updateAvailabilitySchema), serviceProviderProfileController.updateMyAvailability);
 
-router.get('/me/notification-preferences', authenticate, requireProviderOrAdmin, serviceProviderProfileController.getMyNotificationPreferences);
+router.get('/me/notification-preferences', noCache, authenticate, requireProviderOrAdmin, serviceProviderProfileController.getMyNotificationPreferences);
 router.put('/me/notification-preferences', authenticate, requireProviderOrAdmin, validateBody(updateNotificationPreferencesSchema), serviceProviderProfileController.updateMyNotificationPreferences);
 
-router.get('/me/operational-preferences', authenticate, requireProviderOrAdmin, serviceProviderProfileController.getMyOperationalPreferences);
+router.get('/me/operational-preferences', noCache, authenticate, requireProviderOrAdmin, serviceProviderProfileController.getMyOperationalPreferences);
 router.put('/me/operational-preferences', authenticate, requireProviderOrAdmin, validateBody(updateOperationalPreferencesSchema), serviceProviderProfileController.updateMyOperationalPreferences);
 
-router.get('/me/overview-stats', authenticate, requireProviderOrAdmin, serviceProviderProfileController.getMyOverviewStats);
-router.get('/me/earnings', authenticate, requireProviderOrAdmin, serviceProviderProfileController.getMyEarnings);
+router.get('/me/overview-stats', noCache, authenticate, requireProviderOrAdmin, serviceProviderProfileController.getMyOverviewStats);
+router.get('/me/earnings', noCache, authenticate, requireProviderOrAdmin, serviceProviderProfileController.getMyEarnings);
 
 // â”€â”€ Provider Own Documents (KYC) Routes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-router.get('/me/required-documents', authenticate, requireProviderOrAdmin, serviceProviderProfileController.getMyRequiredDocuments);
-router.get('/me/documents', authenticate, requireProviderOrAdmin, serviceProviderProfileController.getMyDocuments);
+router.get('/me/required-documents', noCache, authenticate, requireProviderOrAdmin, serviceProviderProfileController.getMyRequiredDocuments);
+router.get('/me/documents', noCache, authenticate, requireProviderOrAdmin, serviceProviderProfileController.getMyDocuments);
 router.post('/me/documents', authenticate, requireProviderOrAdmin, extractUploadedDoc, validateBody(uploadProviderDocumentSchema), serviceProviderProfileController.uploadMyDocument);
 router.put('/me/documents/resubmit', authenticate, requireProviderOrAdmin, serviceProviderProfileController.resubmitMyDocuments);
 router.delete('/me/documents/:documentId', authenticate, requireProviderOrAdmin, serviceProviderProfileController.deleteMyDocument);
 router.get('/documents/:documentId/file', authenticate, requireProviderOrAdmin, serviceProviderProfileController.getProviderDocumentFile);
+
+// ── Provider Qualifications & Trade Licenses CRUD ───────────────────────────
+
+router.get('/me/credentials', noCache, authenticate, requireProviderOrAdmin, serviceProviderProfileController.getMyCredentials);
+router.post('/me/credentials', authenticate, requireProviderOrAdmin, validateBody(createProviderCredentialSchema), serviceProviderProfileController.createMyCredential);
+router.put('/me/credentials/:credentialId', authenticate, requireProviderOrAdmin, validateBody(updateProviderCredentialSchema), serviceProviderProfileController.updateMyCredential);
+router.delete('/me/credentials/:credentialId', authenticate, requireProviderOrAdmin, serviceProviderProfileController.deleteMyCredential);
 
 // â”€â”€ Admin Moderation & Verification â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 

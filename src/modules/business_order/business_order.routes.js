@@ -39,6 +39,7 @@ router.get('/:id', requireAuthenticatedNonGuest, orderController.getOrderById);
 router.post('/:id/cancel', requireAuthenticatedNonGuest, validateBody(cancelOrderSchema), orderController.cancelOrderByCustomer);
 router.patch('/:id/status', requireBusinessOwnerOrAdmin, validateBody(updateOrderStatusSchema), orderController.updateOrderStatus);
 router.post('/:id/status', requireBusinessOwnerOrAdmin, validateBody(updateOrderStatusSchema), orderController.updateOrderStatus);
+router.post('/:id/collect-cod', requireBusinessOwnerOrAdmin, orderController.markCodCollected);
 router.post('/:id/refund', requireBusinessOwnerOrAdmin, validateBody(refundOrderSchema), orderController.refundOrderPayment);
 
 export default router;

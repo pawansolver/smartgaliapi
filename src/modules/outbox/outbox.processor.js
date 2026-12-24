@@ -6,10 +6,12 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
+import { Op } from 'sequelize';
 import { logger } from '../../utils/logger.js';
 import OutboxEvent from './outbox_event.model.js';
 import * as outboxService from './outbox.service.js';
 import { OUTBOX_STATUS, OUTBOX_EVENT_TYPES } from './outbox.events.js';
+import Notification from '../notification/notification.model.js';
 import { emitNotification } from '../notification/notification.service.js';
 import Community from '../community/community.model.js';
 import CommunityMember from '../communityMember/communityMember.model.js';
@@ -228,18 +230,62 @@ const handleCommunityEvent = async (event) => {
       [OUTBOX_EVENT_TYPES.COMMUNITY_INVITED]: `You were invited to ${community?.communityName || 'a community'}.`,
     };
     if (messages[event.event_type]) {
-      await processorDeps.emitNotification({
-        recipientId: targetId,
-        actorId: payload.actorUserId,
-        type: 'info',
-        title: community?.communityName || 'Community update',
-        message: messages[event.event_type],
-        data: {
-          ...deepLinkData,
-          ...(payload.invitationId ? { invitationId: Number(payload.invitationId) } : {}),
-        },
-        preferenceKey: 'community_chat',
-      });
+      // Skip duplicate outbox emit if direct notification already persisted for this invitation
+      if (event.event_type === OUTBOX_EVENT_TYPES.COMMUNITY_INVITED && payload.invitationId) {
+        let alreadySent = false;
+        try {
+          const targetInvId = Number(payload.invitationId);
+          const recentRows = await Notification.findAll({
+            where: {
+              user_id: targetId,
+              is_deleted: false,
+              type: { [Op.in]: ['community_invitation', 'info'] },
+            },
+            attributes: ['id', 'data'],
+            order: [['id', 'DESC']],
+            limit: 50,
+          });
+          alreadySent = recentRows.some((row) => {
+            try {
+              const d = typeof row.data === 'string' ? JSON.parse(row.data) : row.data;
+              return Number(d?.invitationId) === targetInvId;
+            } catch (_) {
+              return false;
+            }
+          });
+        } catch (_) {}
+        if (!alreadySent) {
+          await processorDeps.emitNotification({
+            recipientId: targetId,
+            actorId: payload.actorUserId,
+            type: 'community_invitation',
+            title: 'Community Invitation',
+            message: messages[event.event_type],
+            data: {
+              ...deepLinkData,
+              target: 'community_invitation',
+              communityName: community?.communityName || null,
+              invitationId: Number(payload.invitationId),
+              status: 'pending',
+              profileRole: 'resident',
+            },
+            preferenceKey: 'community_chat',
+          });
+        }
+      } else {
+        await processorDeps.emitNotification({
+          recipientId: targetId,
+          actorId: payload.actorUserId,
+          type: 'info',
+          title: community?.communityName || 'Community update',
+          message: messages[event.event_type],
+          data: {
+            ...deepLinkData,
+            ...(payload.invitationId ? { invitationId: Number(payload.invitationId) } : {}),
+          },
+          preferenceKey: 'community_chat',
+        });
+      }
     }
   }
   logger.info('OUTBOX', 'community_event_processed', { eventId: event.id, eventType: event.event_type, communityId });
@@ -406,6 +452,32 @@ const handleEventInvitationReceived = async (outboxEvent, context = {}) => {
   if (io) {
     io.to(`user:${inviteeId}`).emit('event:invitation_received', payload);
     io.to(`user_${inviteeId}`).emit('event:invitation_received', payload);
+  }
+
+  // Dedupe: skip if direct notification already persisted for this event invitation
+  if (invitationId) {
+    try {
+      const targetInvId = Number(invitationId);
+      const recentRows = await Notification.findAll({
+        where: {
+          user_id: inviteeId,
+          is_deleted: false,
+          type: 'event_invitation',
+        },
+        attributes: ['id', 'data'],
+        order: [['id', 'DESC']],
+        limit: 50,
+      });
+      const alreadySent = recentRows.some((row) => {
+        try {
+          const d = typeof row.data === 'string' ? JSON.parse(row.data) : row.data;
+          return Number(d?.invitationId) === targetInvId;
+        } catch (_) {
+          return false;
+        }
+      });
+      if (alreadySent) return;
+    } catch (_) {}
   }
 
   await processorDeps.emitNotification({

@@ -6,6 +6,8 @@ import User from '../user/user.model.js';
 import UserProfile from '../userProfile/userProfile.model.js';
 import * as eventParticipantService from '../event_participant/event_participant.service.js';
 import { createEvent } from '../outbox/outbox.service.js';
+import { emitNotification } from '../notification/notification.service.js';
+import { getIO } from '../../socket.js';
 
 export const sendInvitations = async (eventId, inviterId, inviteeIds, meta = {}) => {
   const event = await Event.findOne({
@@ -72,19 +74,50 @@ export const sendInvitations = async (eventId, inviterId, inviteeIds, meta = {})
         });
         createdInvitations.push(inv);
 
-        // Emit outbox event
+        const invitePayload = {
+          invitationId: Number(inv.id),
+          eventId: Number(eventId),
+          eventTitle: event.title,
+          inviterId: Number(inviterId),
+          inviterName,
+          inviteeId: Number(targetId),
+        };
+
+        // Direct non-blocking notification write + realtime emit so the invite ALWAYS
+        // lands on the Main Dashboard bell immediately even without external workers.
+        emitNotification({
+          recipientId: Number(targetId),
+          actorId: Number(inviterId),
+          type: 'event_invitation',
+          title: 'Event Invitation',
+          message: `${inviterName} invited you to "${event.title}".`,
+          data: {
+            target: 'event_invitation',
+            eventId: Number(eventId),
+            invitationId: Number(inv.id),
+            eventTitle: event.title,
+            inviterName,
+            status: 'pending',
+            profileRole: 'resident',
+          },
+          preferenceKey: 'event_reminders',
+          sendPush: true,
+        }).catch(() => {});
+
+        try {
+          const io = getIO();
+          if (io) {
+            io.to(`user:${targetId}`).emit('event:invitation_received', invitePayload);
+            io.to(`user_${targetId}`).emit('event:invitation_received', invitePayload);
+          }
+        } catch (_) {}
+
+        // Emit outbox event for audit/secondary consumers
         await createEvent({
           event_type: 'event.invitation_received',
           aggregate_type: 'event',
-          aggregate_id: String(eventId),
-          payload: {
-            invitationId: Number(inv.id),
-            eventId: Number(eventId),
-            eventTitle: event.title,
-            inviterId: Number(inviterId),
-            inviterName,
-            inviteeId: Number(targetId),
-          },
+          aggregate_id: `${eventId}:${inv.id}`,
+          payload: invitePayload,
         }).catch(() => {});
       } catch (err) {
         // Fallback for race-condition duplicate key
@@ -117,18 +150,47 @@ export const sendInvitations = async (eventId, inviterId, inviteeIds, meta = {})
       });
       createdInvitations.push(existing);
 
+      const reInvitePayload = {
+        invitationId: Number(existing.id),
+        eventId: Number(eventId),
+        eventTitle: event.title,
+        inviterId: Number(inviterId),
+        inviterName,
+        inviteeId: Number(targetId),
+      };
+
+      emitNotification({
+        recipientId: Number(targetId),
+        actorId: Number(inviterId),
+        type: 'event_invitation',
+        title: 'Event Invitation',
+        message: `${inviterName} invited you to "${event.title}".`,
+        data: {
+          target: 'event_invitation',
+          eventId: Number(eventId),
+          invitationId: Number(existing.id),
+          eventTitle: event.title,
+          inviterName,
+          status: 'pending',
+          profileRole: 'resident',
+        },
+        preferenceKey: 'event_reminders',
+        sendPush: true,
+      }).catch(() => {});
+
+      try {
+        const io = getIO();
+        if (io) {
+          io.to(`user:${targetId}`).emit('event:invitation_received', reInvitePayload);
+          io.to(`user_${targetId}`).emit('event:invitation_received', reInvitePayload);
+        }
+      } catch (_) {}
+
       await createEvent({
         event_type: 'event.invitation_received',
         aggregate_type: 'event',
-        aggregate_id: String(eventId),
-        payload: {
-          invitationId: Number(existing.id),
-          eventId: Number(eventId),
-          eventTitle: event.title,
-          inviterId: Number(inviterId),
-          inviterName,
-          inviteeId: Number(targetId),
-        },
+        aggregate_id: `${eventId}:${existing.id}:${Date.now()}`,
+        payload: reInvitePayload,
       }).catch(() => {});
     } else {
       // Already active pending or accepted -> skip duplicate invite

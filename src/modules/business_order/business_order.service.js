@@ -1738,4 +1738,62 @@ export const refundOrderPayment = async (idOrNumber, { amount, reason, actorId }
   };
 };
 
+export const markCodCollected = async (idOrNumber, { note = null, actorId = null } = {}) => {
+  const order = await findOrderByIdOrNumber(idOrNumber);
+  if (!order) {
+    const err = new Error('Order not found.');
+    err.statusCode = 404;
+    throw err;
+  }
+  const pm = normalizePaymentMode(order.payment_mode);
+  if (pm.db !== 'cod') {
+    const err = new Error('Only Cash on Delivery (COD) orders can be marked as cash collected.');
+    err.statusCode = 400;
+    throw err;
+  }
+  if (String(order.status).toLowerCase() === 'cancelled') {
+    const err = new Error('Cannot collect payment for a cancelled order.');
+    err.statusCode = 400;
+    throw err;
+  }
+  if (String(order.payment_status).toLowerCase() === 'paid') {
+    return formatOrder(order);
+  }
+
+  const currentTimeline = Array.isArray(order.timeline) ? [...order.timeline] : [];
+  currentTimeline.push(
+    buildTimelineEntry(
+      order.status,
+      note || `COD Cash of ₹${Number(order.total_amount || 0).toFixed(2)} collected`,
+      'COD Cash Collected'
+    )
+  );
+
+  await order.update({
+    payment_status: 'paid',
+    timeline: currentTimeline,
+    updated_by: actorId || null,
+    updatedAt: new Date(),
+  });
+
+  const refreshed = await findOrderByIdOrNumber(order.id);
+  const formatted = formatOrder(refreshed);
+
+  try {
+    const io = getIO();
+    if (io) {
+      if (refreshed?.customer_user_id) {
+        io.to(`user:${refreshed.customer_user_id}`).emit('order:status_updated', formatted);
+        io.to(`user_${refreshed.customer_user_id}`).emit('order:status_updated', formatted);
+      }
+      if (refreshed?.business_id) {
+        io.to(`business_${refreshed.business_id}`).emit('order:status_updated', formatted);
+        io.to(`business:${refreshed.business_id}`).emit('order:status_updated', formatted);
+      }
+    }
+  } catch (_) {}
+
+  return formatted;
+};
+
 

@@ -4,6 +4,7 @@ import { authenticate, optionalAuthenticate } from '../../middleware/auth.middle
 import { validateBody } from '../../middleware/validation.middleware.js';
 import { createReviewSchema, updateReviewSchema } from './service_review.validation.js';
 import { uploadImage } from '../../utils/fileUpload.js';
+import { noCache } from '../../middleware/noCache.middleware.js';
 
 const router = express.Router();
 
@@ -32,8 +33,8 @@ const extractReviewPhoto = (req, res, next) => {
 
 router.post('/upload-photo', authenticate, extractReviewPhoto, serviceReviewController.uploadReviewPhoto);
 router.post('/', authenticate, validateBody(createReviewSchema), serviceReviewController.createReview);
-router.get('/', optionalAuthenticate, serviceReviewController.getAllReviews);
-router.get('/:id', optionalAuthenticate, serviceReviewController.getReviewById);
+router.get('/', noCache, optionalAuthenticate, serviceReviewController.getAllReviews);
+router.get('/:id', noCache, optionalAuthenticate, serviceReviewController.getReviewById);
 router.put('/:id', authenticate, validateBody(updateReviewSchema), serviceReviewController.updateReview);
 router.patch('/:id', authenticate, validateBody(updateReviewSchema), serviceReviewController.updateReview);
 router.delete('/:id', authenticate, serviceReviewController.deleteReview);
