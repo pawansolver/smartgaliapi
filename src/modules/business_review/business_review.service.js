@@ -28,7 +28,7 @@ const loadUserProfileMap = async (userIds = []) => {
     for (const p of profiles) {
       map.set(Number(p.user_id), p);
     }
-  } catch (_) {}
+  } catch (_) { }
   return map;
 };
 

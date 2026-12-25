@@ -168,7 +168,7 @@ export const followUser = async (followerId, followingId, correlationId) => {
 
   if (initialStatus === 'accepted') {
     followsTotal.inc();
-    await invalidateFeedCache(followerId).catch(() => {});
+    await invalidateFeedCache(followerId).catch(() => { });
     logger.info('FOLLOW', 'user_followed', {
       correlationId,
       followId: Number(follow.id),
@@ -198,11 +198,11 @@ export const followUser = async (followerId, followingId, correlationId) => {
     : `${followerName} started following you.`;
   const notifData = initialStatus === 'pending'
     ? {
-        type: 'follow_request',
-        target: 'follow_request',
-        followerId: Number(followerId),
-        requestId: Number(follow.id),
-      }
+      type: 'follow_request',
+      target: 'follow_request',
+      followerId: Number(followerId),
+      requestId: Number(follow.id),
+    }
     : { type: 'FOLLOW', followerId: Number(followerId) };
 
   // 5. In-app notification (non-blocking — failure does not undo follow)
@@ -233,15 +233,15 @@ export const followUser = async (followerId, followingId, correlationId) => {
       body: notifBody,
       data: initialStatus === 'pending'
         ? {
-            type: 'follow_request',
-            target: 'follow_request',
-            followerId: String(followerId),
-            requestId: String(follow.id),
-          }
+          type: 'follow_request',
+          target: 'follow_request',
+          followerId: String(followerId),
+          requestId: String(follow.id),
+        }
         : {
-            type: 'FOLLOW',
-            followerId: String(followerId),
-          },
+          type: 'FOLLOW',
+          followerId: String(followerId),
+        },
     });
 
     if (fcmResult && (fcmResult.sent > 0 || fcmResult.skipped >= 0)) {
@@ -295,7 +295,7 @@ export const unfollowUser = async (followerId, followingId, correlationId) => {
 
   if (deleted > 0) {
     unfollowsTotal.inc();
-    await invalidateFeedCache(followerId).catch(() => {});
+    await invalidateFeedCache(followerId).catch(() => { });
     logger.info('FOLLOW', 'user_unfollowed', { correlationId });
   } else {
     logger.info('FOLLOW', 'unfollow_noop', {
@@ -774,9 +774,9 @@ export const getUserPublicProfile = async (currentUserId, targetUserId) => {
     }) : null,
     typeof PrivacySetting?.findOne === 'function'
       ? PrivacySetting.findOne({
-          where: { user_id: targetUserId, is_deleted: false },
-          attributes: ['profile_visibility', 'show_activity_status'],
-        }).catch(() => null)
+        where: { user_id: targetUserId, is_deleted: false },
+        attributes: ['profile_visibility', 'show_activity_status'],
+      }).catch(() => null)
       : null,
   ]);
 
@@ -941,7 +941,7 @@ export const acceptFollowRequest = async (requestId, currentUserId, correlationI
   });
 
   followsTotal.inc();
-  await invalidateFeedCache(row.follower_id).catch(() => {});
+  await invalidateFeedCache(row.follower_id).catch(() => { });
 
   logger.info('FOLLOW', 'follow_request_accepted', {
     correlationId,

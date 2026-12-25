@@ -47,7 +47,7 @@ const formatAvailabilityDays = (val) => {
     const parsed = JSON.parse(trimmed);
     if (Array.isArray(parsed)) return parsed.join(', ');
     if (typeof parsed === 'string') return parsed;
-  } catch (_) {}
+  } catch (_) { }
   return trimmed;
 };
 
@@ -289,10 +289,10 @@ const normalizeProfileInput = async (raw = {}, isUpdate = false) => {
   ) {
     const parsedRadius = toNullableFloat(
       raw.default_radius_km ??
-        raw.defaultRadiusKm ??
-        raw.delivery_radius_km ??
-        raw.deliveryRadiusKm ??
-        raw.radius_km
+      raw.defaultRadiusKm ??
+      raw.delivery_radius_km ??
+      raw.deliveryRadiusKm ??
+      raw.radius_km
     );
     if (parsedRadius !== null) {
       mapped.default_radius_km = Math.min(50.0, Math.max(1.0, parsedRadius));
@@ -534,19 +534,19 @@ export const formatBusinessProfile = (instance, extras = {}) => {
     submitted_at: p.submitted_at ?? null,
     ...(extras._includePrivateKyc
       ? {
-          pan_number: p.pan_number ?? null,
-          gstin: p.gstin ?? null,
-          bank_account_name: p.bank_account_name ?? null,
-          bank_account_number: p.bank_account_number ?? null,
-          bank_ifsc: p.bank_ifsc ?? null,
-          upi_id: p.upi_id ?? null,
-          rejection_reason: p.rejection_reason ?? p.remark ?? null,
-          documents: Array.isArray(p.documents)
-            ? p.documents
-            : Array.isArray(extras.documents)
-              ? extras.documents
-              : [],
-        }
+        pan_number: p.pan_number ?? null,
+        gstin: p.gstin ?? null,
+        bank_account_name: p.bank_account_name ?? null,
+        bank_account_number: p.bank_account_number ?? null,
+        bank_ifsc: p.bank_ifsc ?? null,
+        upi_id: p.upi_id ?? null,
+        rejection_reason: p.rejection_reason ?? p.remark ?? null,
+        documents: Array.isArray(p.documents)
+          ? p.documents
+          : Array.isArray(extras.documents)
+            ? extras.documents
+            : [],
+      }
       : {}),
     rating: extras.rating !== undefined ? extras.rating : (p.rating ?? null),
     review_count: extras.review_count !== undefined ? extras.review_count : (p.review_count ?? 0),
@@ -779,7 +779,7 @@ export const createProfile = async (profileData) => {
     return profile.id;
   });
 
-  invalidateSearchQueryCache().catch(() => {});
+  invalidateSearchQueryCache().catch(() => { });
   return getProfileById(createdId, { _includePrivateKyc: true });
 };
 
@@ -824,66 +824,414 @@ export const getNearbyBusinesses = async (query = {}) => {
 
   let cacheEntryKey = null;
   if (!query._skipCache) {
-  const forceBypassCache =
-    query._skipCache ||
-    query.fresh === '1' ||
-    query.fresh === 'true' ||
-    query.bypass_cache === 'true';
-  if (!forceBypassCache) {
-    const cacheRes = await getCachedSearchPayload('businesses_nearby', {
-      viewer: query._viewerUserId || 'anon',
-      lat: loc.latitude,
-      lng: loc.longitude,
-      rad: loc.radius_km,
-      cid: loc.city_id,
-      cname: loc.city_name,
-      lid: loc.locality_id,
-      lname: loc.locality_name,
-      pin: loc.pincode,
-      soc: loc.society_id,
-      catId: query.category_id,
-      cat: query.category,
-      q: normalizeText(searchTerm),
-      ver: where.is_verified,
-      act: where.is_active,
-      open: query.is_open,
-      feat: query.is_featured,
-      del: query.home_delivery,
-      pick: query.store_pickup,
-      sort: query.sort || (searchTerm ? 'relevance' : 'distance'),
-      page: query.page || 1,
-      limit: query.limit || 50,
-    });
-    cacheEntryKey = cacheRes.key;
-    if (cacheRes.cached) {
-      if (shouldLog) {
-        logSearchEvent({
-          query: searchTerm,
-          categoryId: query.category_id ? Number(query.category_id) : null,
-          categoryName: query.category || null,
-          businessResultCount: Number(cacheRes.cached.total || 0),
-          matchedViaTypo: Boolean(cacheRes.cached.search_meta?.matched_via_typo),
-          didYouMean: cacheRes.cached.search_meta?.did_you_mean || null,
-          latencyMs: Date.now() - startedAt,
-          locationContext: loc,
-          userId: query._viewerUserId || null,
-          source: query.source || 'resident_search',
-        }).catch(() => {});
+    const forceBypassCache =
+      query._skipCache ||
+      query.fresh === '1' ||
+      query.fresh === 'true' ||
+      query.bypass_cache === 'true';
+    if (!forceBypassCache) {
+      const cacheRes = await getCachedSearchPayload('businesses_nearby', {
+        viewer: query._viewerUserId || 'anon',
+        lat: loc.latitude,
+        lng: loc.longitude,
+        rad: loc.radius_km,
+        cid: loc.city_id,
+        cname: loc.city_name,
+        lid: loc.locality_id,
+        lname: loc.locality_name,
+        pin: loc.pincode,
+        soc: loc.society_id,
+        catId: query.category_id,
+        cat: query.category,
+        q: normalizeText(searchTerm),
+        ver: where.is_verified,
+        act: where.is_active,
+        open: query.is_open,
+        feat: query.is_featured,
+        del: query.home_delivery,
+        pick: query.store_pickup,
+        sort: query.sort || (searchTerm ? 'relevance' : 'distance'),
+        page: query.page || 1,
+        limit: query.limit || 50,
+      });
+      cacheEntryKey = cacheRes.key;
+      if (cacheRes.cached) {
+        if (shouldLog) {
+          logSearchEvent({
+            query: searchTerm,
+            categoryId: query.category_id ? Number(query.category_id) : null,
+            categoryName: query.category || null,
+            businessResultCount: Number(cacheRes.cached.total || 0),
+            matchedViaTypo: Boolean(cacheRes.cached.search_meta?.matched_via_typo),
+            didYouMean: cacheRes.cached.search_meta?.did_you_mean || null,
+            latencyMs: Date.now() - startedAt,
+            locationContext: loc,
+            userId: query._viewerUserId || null,
+            source: query.source || 'resident_search',
+          }).catch(() => { });
+        }
+        return cacheRes.cached;
       }
-      return cacheRes.cached;
     }
   }
 
-  const [categoryMaster, dynamicSynonyms, profiles] = await Promise.all([
-    BusinessCategory.findAll({
-      where: { is_deleted: false },
-      attributes: ['id', 'name'],
-      raw: true,
-    }),
-    getDynamicSynonymConfig(),
-    BusinessProfile.findAll({
-      where,
+    const [categoryMaster, dynamicSynonyms, profiles] = await Promise.all([
+      BusinessCategory.findAll({
+        where: { is_deleted: false },
+        attributes: ['id', 'name'],
+        raw: true,
+      }),
+      getDynamicSynonymConfig(),
+      BusinessProfile.findAll({
+        where,
+        include: [
+          { model: BusinessCategory, as: 'category', attributes: ['id', 'name', 'icon'], required: false },
+          {
+            model: BusinessCoverageArea,
+            as: 'coverageAreas',
+            where: { is_deleted: false, is_active: true },
+            required: false,
+          },
+          {
+            model: SocietyBusinessAccess,
+            as: 'societyAccesses',
+            where: { is_deleted: false },
+            required: false,
+          },
+        ],
+        order: [
+          ['is_featured', 'DESC'],
+          ['created_at', 'DESC'],
+        ],
+      }),
+    ]);
+    const filterTarget = resolveFilterTarget(
+      query.category_id,
+      query.category,
+      categoryMaster,
+      dynamicSynonyms
+    );
+
+    const ids = profiles.map((p) => p.id);
+    let productCaps = {};
+    let reviewStatsMap = {};
+    let followStatsMap = {};
+    let offerCountMap = {};
+    const productsByBusinessId = new Map();
+    if (ids.length > 0) {
+      const [pCaps, revStats, folStats, offCounts, activeProducts] = await Promise.all([
+        fetchProductCapabilitiesByBusinessIds(ids),
+        fetchReviewStatsByBusinessIds(ids),
+        fetchFollowStatsByBusinessIds(ids, query._viewerUserId || null),
+        fetchOfferCountsByBusinessIds(ids),
+        BusinessProduct.findAll({
+          attributes: [
+            'id',
+            'business_id',
+            'name',
+            'brand',
+            'category_id',
+            'category_name',
+            'subcategory_name',
+            'sku',
+            'short_description',
+            'tags',
+            'search_keywords',
+            'attributes',
+            'is_bestseller',
+            'is_featured',
+            'stock_status',
+          ],
+          where: {
+            business_id: { [Op.in]: ids },
+            status: 'active',
+            approval_status: 'approved',
+            is_deleted: false,
+          },
+          raw: true,
+        }),
+      ]);
+      productCaps = pCaps;
+      reviewStatsMap = revStats;
+      followStatsMap = folStats;
+      offerCountMap = offCounts;
+      for (const prod of activeProducts) {
+        const bId = Number(prod.business_id);
+        if (!productsByBusinessId.has(bId)) productsByBusinessId.set(bId, []);
+        productsByBusinessId.get(bId).push(prod);
+      }
+    }
+
+    const filterHomeDelivery = query.home_delivery !== undefined ? toBool(query.home_delivery) : null;
+    const filterStorePickup = query.store_pickup !== undefined ? toBool(query.store_pickup) : null;
+
+    const vocabSet = new Set();
+    const { aliasToCanonical } = buildEffectiveSynonymDictionaries(dynamicSynonyms);
+    for (const cat of categoryMaster) vocabSet.add(normalizeText(cat.name));
+    for (const aliasWord of Object.keys(aliasToCanonical)) {
+      for (const w of aliasWord.split(' ')) {
+        if (w.length >= 4) vocabSet.add(w);
+      }
+    }
+
+    const typoCorrections = {};
+    let anyMatchedViaTypo = false;
+    const matchedItems = [];
+
+    for (const inst of profiles) {
+      const plain = inst.toJSON();
+      const evalResult = businessCoverageService.evaluateBusinessMatch(
+        plain,
+        plain.coverageAreas || [],
+        plain.societyAccesses || [],
+        loc
+      );
+      if (!evalResult.matched) continue;
+
+      for (const w of normalizeText(plain.businessName).split(' ')) {
+        if (w.length >= 4) vocabSet.add(w);
+      }
+
+      const pCap = productCaps[Number(plain.id)] || {};
+      const supportsDelivery = Boolean(pCap.supports_home_delivery);
+      const supportsPickup = Boolean(pCap.supports_store_pickup);
+      if (filterHomeDelivery === true && !supportsDelivery) continue;
+      if (filterStorePickup === true && !supportsPickup) continue;
+
+      const shopProducts = productsByBusinessId.get(Number(plain.id)) || [];
+      const sellingCatsSet = new Set();
+      for (const sp of shopProducts) {
+        const resCat = resolveCategoryFromMaster(
+          sp.category_id,
+          sp.category_name,
+          categoryMaster,
+          dynamicSynonyms
+        );
+        const label = resCat.master_category_name || resCat.category_name;
+        if (label) sellingCatsSet.add(label);
+        for (const w of normalizeText(`${sp.name || ''} ${sp.brand || ''}`).split(' ')) {
+          if (w.length >= 4) vocabSet.add(w);
+        }
+      }
+      const sellingCategories = Array.from(sellingCatsSet);
+
+      let matchingProductCount = null;
+      let relevanceScore = 0;
+      let shopMatchedViaTypo = false;
+
+      if (filterTarget || searchTerm) {
+        const ownCatMatches = filterTarget
+          ? businessMatchesOwnCategory(plain, filterTarget, categoryMaster, dynamicSynonyms)
+          : true;
+        const shopScoreEval = searchTerm
+          ? scoreBusinessSearch(
+            { ...plain, distance_km: evalResult.distance_km },
+            searchTerm,
+            categoryMaster,
+            dynamicSynonyms
+          )
+          : { matched: true, score: 0, matchedViaTypo: false, typoCorrections: {} };
+
+        let bestProdScore = 0;
+        const matchingProducts = [];
+        for (const prod of shopProducts) {
+          if (
+            filterTarget &&
+            !productMatchesCategoryFilter(prod, filterTarget, categoryMaster, dynamicSynonyms)
+          ) {
+            continue;
+          }
+          if (searchTerm) {
+            const ps = scoreProductSearch(
+              prod,
+              { business_name: plain.businessName, locality_name: plain.locality_name, distance_km: evalResult.distance_km },
+              searchTerm,
+              categoryMaster,
+              dynamicSynonyms
+            );
+            if (!ps.matched) continue;
+            if (ps.score > bestProdScore) bestProdScore = ps.score;
+            if (ps.matchedViaTypo) {
+              shopMatchedViaTypo = true;
+              Object.assign(typoCorrections, ps.typoCorrections);
+            }
+          }
+          matchingProducts.push(prod);
+        }
+
+        const directShopHit =
+          (filterTarget ? ownCatMatches : true) &&
+          (searchTerm ? shopScoreEval.matched : true);
+
+        let crossBestScore = 0;
+        const combinedCrossHit =
+          filterTarget &&
+          searchTerm &&
+          ownCatMatches &&
+          shopProducts.some((prod) => {
+            const ps = scoreProductSearch(
+              prod,
+              { business_name: plain.businessName, locality_name: plain.locality_name, distance_km: evalResult.distance_km },
+              searchTerm,
+              categoryMaster,
+              dynamicSynonyms
+            );
+            if (ps.matched) {
+              if (ps.score > crossBestScore) crossBestScore = ps.score;
+              if (ps.matchedViaTypo) {
+                shopMatchedViaTypo = true;
+                Object.assign(typoCorrections, ps.typoCorrections);
+              }
+            }
+            return ps.matched;
+          });
+
+        if (!directShopHit && !combinedCrossHit && matchingProducts.length === 0) {
+          continue;
+        }
+
+        if (shopScoreEval.matched && shopScoreEval.matchedViaTypo) {
+          shopMatchedViaTypo = true;
+          Object.assign(typoCorrections, shopScoreEval.typoCorrections);
+        }
+        if (shopMatchedViaTypo) anyMatchedViaTypo = true;
+
+        matchingProductCount = matchingProducts.length;
+        relevanceScore = Number(
+          Math.max(shopScoreEval.matched ? shopScoreEval.score : 0, bestProdScore, crossBestScore).toFixed(2)
+        );
+      }
+
+      const revStat = reviewStatsMap[Number(plain.id)];
+      const folStat = followStatsMap[Number(plain.id)] || { follower_count: 0, is_following: false };
+      matchedItems.push(
+        formatBusinessProfile(plain, {
+          distance_km: evalResult.distance_km,
+          distance: evalResult.distance,
+          matched_by: evalResult.matched_by,
+          society_access_status: evalResult.society_access_status || null,
+          product_count: pCap.product_count || 0,
+          matching_product_count: matchingProductCount,
+          selling_categories: sellingCategories,
+          delivery_product_count: pCap.delivery_product_count || 0,
+          pickup_product_count: pCap.pickup_product_count || 0,
+          supports_home_delivery: supportsDelivery,
+          supports_store_pickup: supportsPickup,
+          rating: revStat?.rating ?? null,
+          review_count: revStat?.review_count ?? 0,
+          follower_count: folStat.follower_count,
+          is_following: folStat.is_following,
+          active_offer_count: offerCountMap[Number(plain.id)] || 0,
+          is_deliverable: true,
+          relevance_score: searchTerm ? relevanceScore : null,
+          matched_via_typo: shopMatchedViaTypo,
+        })
+      );
+    }
+
+    const sortMode = (query.sort || (searchTerm ? 'relevance' : 'distance'))
+      .toString()
+      .toLowerCase();
+    matchedItems.sort((a, b) => {
+      if (sortMode === 'relevance' && searchTerm) {
+        const relDiff = Number(b.relevance_score || 0) - Number(a.relevance_score || 0);
+        if (Math.abs(relDiff) > 0.01) return relDiff;
+      }
+      if (sortMode === 'featured' && a.is_featured !== b.is_featured) {
+        return a.is_featured ? -1 : 1;
+      }
+      if (sortMode === 'newest') {
+        return Number(b.id) - Number(a.id);
+      }
+      const da = a.distance_km;
+      const db = b.distance_km;
+      if (da !== null && db !== null) {
+        if (da !== db) return da - db;
+      } else if (da !== null) return -1;
+      else if (db !== null) return 1;
+
+      if (a.is_verified !== b.is_verified) return a.is_verified ? -1 : 1;
+      if (a.is_featured !== b.is_featured) return a.is_featured ? -1 : 1;
+      return Number(b.id) - Number(a.id);
+    });
+
+    const didYouMean = searchTerm
+      ? computeDidYouMean(searchTerm, Array.from(vocabSet), typoCorrections)
+      : null;
+
+    const page = Math.max(1, parseInt(query.page || 1, 10));
+    const limit = Math.min(100, Math.max(1, parseInt(query.limit || 50, 10)));
+    const total = matchedItems.length;
+    const start = (page - 1) * limit;
+    const paged = matchedItems.slice(start, start + limit);
+    const latencyMs = Date.now() - startedAt;
+
+    const responsePayload = {
+      total,
+      page,
+      limit,
+      location_context: {
+        latitude: loc.latitude,
+        longitude: loc.longitude,
+        radius_km: loc.radius_km,
+        city_id: loc.city_id,
+        city_name: loc.city_name,
+        locality_id: loc.locality_id,
+        locality_name: loc.locality_name,
+        pincode_id: loc.pincode_id,
+        pincode: loc.pincode,
+        society_id: loc.society_id,
+      },
+      items: paged,
+      businesses: paged,
+      search_meta: {
+        query: searchTerm || null,
+        normalized_query: searchTerm ? normalizeText(searchTerm) : null,
+        sort: sortMode,
+        did_you_mean: didYouMean,
+        corrected_query: didYouMean,
+        matched_via_typo: anyMatchedViaTypo,
+        latency_ms: latencyMs,
+      },
+    };
+
+    if (cacheEntryKey && !query._skipCache) {
+      setCachedSearchPayload(cacheEntryKey, responsePayload).catch(() => { });
+    }
+
+    if (shouldLog) {
+      logSearchEvent({
+        query: searchTerm,
+        categoryId: filterTarget?.category_id || (query.category_id ? Number(query.category_id) : null),
+        categoryName: filterTarget?.category_name || query.category || null,
+        businessResultCount: total,
+        matchedViaTypo: anyMatchedViaTypo,
+        didYouMean,
+        latencyMs,
+        locationContext: loc,
+        userId: query._viewerUserId || null,
+        source: query.source || 'resident_search',
+      }).catch(() => { });
+    }
+
+    return responsePayload;
+  };
+
+  export const getAllProfiles = async (query = {}) => {
+    const result = await getNearbyBusinesses({
+      include_unverified: query.include_unverified ?? 'true',
+      ...query,
+      limit: query.limit || 100,
+    });
+    return result.items;
+  };
+
+  export const getProfileById = async (id, query = {}) => {
+    await ensureBusinessKycReady();
+    const profile = await BusinessProfile.findOne({
+      where: { id, is_deleted: false },
       include: [
+        { model: User, as: 'user', attributes: ['userId', 'userName'], required: false },
         { model: BusinessCategory, as: 'category', attributes: ['id', 'name', 'icon'], required: false },
         {
           model: BusinessCoverageArea,
@@ -897,999 +1245,652 @@ export const getNearbyBusinesses = async (query = {}) => {
           where: { is_deleted: false },
           required: false,
         },
-      ],
-      order: [
-        ['is_featured', 'DESC'],
-        ['created_at', 'DESC'],
-      ],
-    }),
-  ]);
-  const filterTarget = resolveFilterTarget(
-    query.category_id,
-    query.category,
-    categoryMaster,
-    dynamicSynonyms
-  );
-
-  const ids = profiles.map((p) => p.id);
-  let productCaps = {};
-  let reviewStatsMap = {};
-  let followStatsMap = {};
-  let offerCountMap = {};
-  const productsByBusinessId = new Map();
-  if (ids.length > 0) {
-    const [pCaps, revStats, folStats, offCounts, activeProducts] = await Promise.all([
-      fetchProductCapabilitiesByBusinessIds(ids),
-      fetchReviewStatsByBusinessIds(ids),
-      fetchFollowStatsByBusinessIds(ids, query._viewerUserId || null),
-      fetchOfferCountsByBusinessIds(ids),
-      BusinessProduct.findAll({
-        attributes: [
-          'id',
-          'business_id',
-          'name',
-          'brand',
-          'category_id',
-          'category_name',
-          'subcategory_name',
-          'sku',
-          'short_description',
-          'tags',
-          'search_keywords',
-          'attributes',
-          'is_bestseller',
-          'is_featured',
-          'stock_status',
-        ],
-        where: {
-          business_id: { [Op.in]: ids },
-          status: 'active',
-          approval_status: 'approved',
-          is_deleted: false,
+        {
+          model: BusinessDocument,
+          as: 'documents',
+          where: { is_deleted: false },
+          required: false,
         },
+      ],
+    });
+    if (!profile) return null;
+
+    const plain = profile.toJSON();
+    const societyIds = [
+      ...new Set([
+        ...(plain.societyAccesses || []).map((a) => Number(a.society_id)).filter(Boolean),
+        ...(plain.society_id ? [Number(plain.society_id)] : []),
+      ]),
+    ];
+
+    const [productCaps, offerCounts, followStatsMap, breakdownRows, stateRec, districtRec, societyRows] = await Promise.all([
+      fetchProductCapabilitiesByBusinessIds([profile.id]),
+      fetchOfferCountsByBusinessIds([profile.id]),
+      fetchFollowStatsByBusinessIds([profile.id], query._viewerUserId || null),
+      BusinessReview.findAll({
+        attributes: ['rating', [fn('COUNT', col('id')), 'cnt']],
+        where: { business_id: profile.id, is_deleted: false },
+        group: ['rating'],
         raw: true,
       }),
-    ]);
-    productCaps = pCaps;
-    reviewStatsMap = revStats;
-    followStatsMap = folStats;
-    offerCountMap = offCounts;
-    for (const prod of activeProducts) {
-      const bId = Number(prod.business_id);
-      if (!productsByBusinessId.has(bId)) productsByBusinessId.set(bId, []);
-      productsByBusinessId.get(bId).push(prod);
-    }
-  }
-
-  const filterHomeDelivery = query.home_delivery !== undefined ? toBool(query.home_delivery) : null;
-  const filterStorePickup = query.store_pickup !== undefined ? toBool(query.store_pickup) : null;
-
-  const vocabSet = new Set();
-  const { aliasToCanonical } = buildEffectiveSynonymDictionaries(dynamicSynonyms);
-  for (const cat of categoryMaster) vocabSet.add(normalizeText(cat.name));
-  for (const aliasWord of Object.keys(aliasToCanonical)) {
-    for (const w of aliasWord.split(' ')) {
-      if (w.length >= 4) vocabSet.add(w);
-    }
-  }
-
-  const typoCorrections = {};
-  let anyMatchedViaTypo = false;
-  const matchedItems = [];
-
-  for (const inst of profiles) {
-    const plain = inst.toJSON();
-    const evalResult = businessCoverageService.evaluateBusinessMatch(
-      plain,
-      plain.coverageAreas || [],
-      plain.societyAccesses || [],
-      loc
-    );
-    if (!evalResult.matched) continue;
-
-    for (const w of normalizeText(plain.businessName).split(' ')) {
-      if (w.length >= 4) vocabSet.add(w);
-    }
-
-    const pCap = productCaps[Number(plain.id)] || {};
-    const supportsDelivery = Boolean(pCap.supports_home_delivery);
-    const supportsPickup = Boolean(pCap.supports_store_pickup);
-    if (filterHomeDelivery === true && !supportsDelivery) continue;
-    if (filterStorePickup === true && !supportsPickup) continue;
-
-    const shopProducts = productsByBusinessId.get(Number(plain.id)) || [];
-    const sellingCatsSet = new Set();
-    for (const sp of shopProducts) {
-      const resCat = resolveCategoryFromMaster(
-        sp.category_id,
-        sp.category_name,
-        categoryMaster,
-        dynamicSynonyms
-      );
-      const label = resCat.master_category_name || resCat.category_name;
-      if (label) sellingCatsSet.add(label);
-      for (const w of normalizeText(`${sp.name || ''} ${sp.brand || ''}`).split(' ')) {
-        if (w.length >= 4) vocabSet.add(w);
-      }
-    }
-    const sellingCategories = Array.from(sellingCatsSet);
-
-    let matchingProductCount = null;
-    let relevanceScore = 0;
-    let shopMatchedViaTypo = false;
-
-    if (filterTarget || searchTerm) {
-      const ownCatMatches = filterTarget
-        ? businessMatchesOwnCategory(plain, filterTarget, categoryMaster, dynamicSynonyms)
-        : true;
-      const shopScoreEval = searchTerm
-        ? scoreBusinessSearch(
-            { ...plain, distance_km: evalResult.distance_km },
-            searchTerm,
-            categoryMaster,
-            dynamicSynonyms
-          )
-        : { matched: true, score: 0, matchedViaTypo: false, typoCorrections: {} };
-
-      let bestProdScore = 0;
-      const matchingProducts = [];
-      for (const prod of shopProducts) {
-        if (
-          filterTarget &&
-          !productMatchesCategoryFilter(prod, filterTarget, categoryMaster, dynamicSynonyms)
-        ) {
-          continue;
-        }
-        if (searchTerm) {
-          const ps = scoreProductSearch(
-            prod,
-            { business_name: plain.businessName, locality_name: plain.locality_name, distance_km: evalResult.distance_km },
-            searchTerm,
-            categoryMaster,
-            dynamicSynonyms
-          );
-          if (!ps.matched) continue;
-          if (ps.score > bestProdScore) bestProdScore = ps.score;
-          if (ps.matchedViaTypo) {
-            shopMatchedViaTypo = true;
-            Object.assign(typoCorrections, ps.typoCorrections);
-          }
-        }
-        matchingProducts.push(prod);
-      }
-
-      const directShopHit =
-        (filterTarget ? ownCatMatches : true) &&
-        (searchTerm ? shopScoreEval.matched : true);
-
-      let crossBestScore = 0;
-      const combinedCrossHit =
-        filterTarget &&
-        searchTerm &&
-        ownCatMatches &&
-        shopProducts.some((prod) => {
-          const ps = scoreProductSearch(
-            prod,
-            { business_name: plain.businessName, locality_name: plain.locality_name, distance_km: evalResult.distance_km },
-            searchTerm,
-            categoryMaster,
-            dynamicSynonyms
-          );
-          if (ps.matched) {
-            if (ps.score > crossBestScore) crossBestScore = ps.score;
-            if (ps.matchedViaTypo) {
-              shopMatchedViaTypo = true;
-              Object.assign(typoCorrections, ps.typoCorrections);
-            }
-          }
-          return ps.matched;
-        });
-
-      if (!directShopHit && !combinedCrossHit && matchingProducts.length === 0) {
-        continue;
-      }
-
-      if (shopScoreEval.matched && shopScoreEval.matchedViaTypo) {
-        shopMatchedViaTypo = true;
-        Object.assign(typoCorrections, shopScoreEval.typoCorrections);
-      }
-      if (shopMatchedViaTypo) anyMatchedViaTypo = true;
-
-      matchingProductCount = matchingProducts.length;
-      relevanceScore = Number(
-        Math.max(shopScoreEval.matched ? shopScoreEval.score : 0, bestProdScore, crossBestScore).toFixed(2)
-      );
-    }
-
-    const revStat = reviewStatsMap[Number(plain.id)];
-    const folStat = followStatsMap[Number(plain.id)] || { follower_count: 0, is_following: false };
-    matchedItems.push(
-      formatBusinessProfile(plain, {
-        distance_km: evalResult.distance_km,
-        distance: evalResult.distance,
-        matched_by: evalResult.matched_by,
-        society_access_status: evalResult.society_access_status || null,
-        product_count: pCap.product_count || 0,
-        matching_product_count: matchingProductCount,
-        selling_categories: sellingCategories,
-        delivery_product_count: pCap.delivery_product_count || 0,
-        pickup_product_count: pCap.pickup_product_count || 0,
-        supports_home_delivery: supportsDelivery,
-        supports_store_pickup: supportsPickup,
-        rating: revStat?.rating ?? null,
-        review_count: revStat?.review_count ?? 0,
-        follower_count: folStat.follower_count,
-        is_following: folStat.is_following,
-        active_offer_count: offerCountMap[Number(plain.id)] || 0,
-        is_deliverable: true,
-        relevance_score: searchTerm ? relevanceScore : null,
-        matched_via_typo: shopMatchedViaTypo,
-      })
-    );
-  }
-
-  const sortMode = (query.sort || (searchTerm ? 'relevance' : 'distance'))
-    .toString()
-    .toLowerCase();
-  matchedItems.sort((a, b) => {
-    if (sortMode === 'relevance' && searchTerm) {
-      const relDiff = Number(b.relevance_score || 0) - Number(a.relevance_score || 0);
-      if (Math.abs(relDiff) > 0.01) return relDiff;
-    }
-    if (sortMode === 'featured' && a.is_featured !== b.is_featured) {
-      return a.is_featured ? -1 : 1;
-    }
-    if (sortMode === 'newest') {
-      return Number(b.id) - Number(a.id);
-    }
-    const da = a.distance_km;
-    const db = b.distance_km;
-    if (da !== null && db !== null) {
-      if (da !== db) return da - db;
-    } else if (da !== null) return -1;
-    else if (db !== null) return 1;
-
-    if (a.is_verified !== b.is_verified) return a.is_verified ? -1 : 1;
-    if (a.is_featured !== b.is_featured) return a.is_featured ? -1 : 1;
-    return Number(b.id) - Number(a.id);
-  });
-
-  const didYouMean = searchTerm
-    ? computeDidYouMean(searchTerm, Array.from(vocabSet), typoCorrections)
-    : null;
-
-  const page = Math.max(1, parseInt(query.page || 1, 10));
-  const limit = Math.min(100, Math.max(1, parseInt(query.limit || 50, 10)));
-  const total = matchedItems.length;
-  const start = (page - 1) * limit;
-  const paged = matchedItems.slice(start, start + limit);
-  const latencyMs = Date.now() - startedAt;
-
-  const responsePayload = {
-    total,
-    page,
-    limit,
-    location_context: {
-      latitude: loc.latitude,
-      longitude: loc.longitude,
-      radius_km: loc.radius_km,
-      city_id: loc.city_id,
-      city_name: loc.city_name,
-      locality_id: loc.locality_id,
-      locality_name: loc.locality_name,
-      pincode_id: loc.pincode_id,
-      pincode: loc.pincode,
-      society_id: loc.society_id,
-    },
-    items: paged,
-    businesses: paged,
-    search_meta: {
-      query: searchTerm || null,
-      normalized_query: searchTerm ? normalizeText(searchTerm) : null,
-      sort: sortMode,
-      did_you_mean: didYouMean,
-      corrected_query: didYouMean,
-      matched_via_typo: anyMatchedViaTypo,
-      latency_ms: latencyMs,
-    },
-  };
-
-  if (cacheEntryKey && !query._skipCache) {
-    setCachedSearchPayload(cacheEntryKey, responsePayload).catch(() => {});
-  }
-
-  if (shouldLog) {
-    logSearchEvent({
-      query: searchTerm,
-      categoryId: filterTarget?.category_id || (query.category_id ? Number(query.category_id) : null),
-      categoryName: filterTarget?.category_name || query.category || null,
-      businessResultCount: total,
-      matchedViaTypo: anyMatchedViaTypo,
-      didYouMean,
-      latencyMs,
-      locationContext: loc,
-      userId: query._viewerUserId || null,
-      source: query.source || 'resident_search',
-    }).catch(() => {});
-  }
-
-  return responsePayload;
-};
-
-export const getAllProfiles = async (query = {}) => {
-  const result = await getNearbyBusinesses({
-    include_unverified: query.include_unverified ?? 'true',
-    ...query,
-    limit: query.limit || 100,
-  });
-  return result.items;
-};
-
-export const getProfileById = async (id, query = {}) => {
-  await ensureBusinessKycReady();
-  const profile = await BusinessProfile.findOne({
-    where: { id, is_deleted: false },
-    include: [
-      { model: User, as: 'user', attributes: ['userId', 'userName'], required: false },
-      { model: BusinessCategory, as: 'category', attributes: ['id', 'name', 'icon'], required: false },
-      {
-        model: BusinessCoverageArea,
-        as: 'coverageAreas',
-        where: { is_deleted: false, is_active: true },
-        required: false,
-      },
-      {
-        model: SocietyBusinessAccess,
-        as: 'societyAccesses',
-        where: { is_deleted: false },
-        required: false,
-      },
-      {
-        model: BusinessDocument,
-        as: 'documents',
-        where: { is_deleted: false },
-        required: false,
-      },
-    ],
-  });
-  if (!profile) return null;
-
-  const plain = profile.toJSON();
-  const societyIds = [
-    ...new Set([
-      ...(plain.societyAccesses || []).map((a) => Number(a.society_id)).filter(Boolean),
-      ...(plain.society_id ? [Number(plain.society_id)] : []),
-    ]),
-  ];
-
-  const [productCaps, offerCounts, followStatsMap, breakdownRows, stateRec, districtRec, societyRows] = await Promise.all([
-    fetchProductCapabilitiesByBusinessIds([profile.id]),
-    fetchOfferCountsByBusinessIds([profile.id]),
-    fetchFollowStatsByBusinessIds([profile.id], query._viewerUserId || null),
-    BusinessReview.findAll({
-      attributes: ['rating', [fn('COUNT', col('id')), 'cnt']],
-      where: { business_id: profile.id, is_deleted: false },
-      group: ['rating'],
-      raw: true,
-    }),
-    plain.state_id ? State.findByPk(plain.state_id, { attributes: ['id', 'name'] }) : null,
-    plain.district_id ? District.findByPk(plain.district_id, { attributes: ['id', 'district_name_english'] }) : null,
-    societyIds.length > 0
-      ? SocietyProfile.findAll({
+      plain.state_id ? State.findByPk(plain.state_id, { attributes: ['id', 'name'] }) : null,
+      plain.district_id ? District.findByPk(plain.district_id, { attributes: ['id', 'district_name_english'] }) : null,
+      societyIds.length > 0
+        ? SocietyProfile.findAll({
           where: { id: { [Op.in]: societyIds }, is_deleted: false },
           attributes: ['id', 'society_name', 'address', 'latitude', 'longitude'],
         })
-      : [],
-  ]);
+        : [],
+    ]);
 
-  const pCap = productCaps[Number(profile.id)] || {};
-  const folStat = followStatsMap[Number(profile.id)] || { follower_count: 0, is_following: false };
-  const productCount = pCap.product_count || 0;
+    const pCap = productCaps[Number(profile.id)] || {};
+    const folStat = followStatsMap[Number(profile.id)] || { follower_count: 0, is_following: false };
+    const productCount = pCap.product_count || 0;
 
-  const ratingBreakdown = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
-  let totalReviews = 0;
-  let weightedSum = 0;
-  for (const row of breakdownRows) {
-    const star = Number(row.rating);
-    const cnt = Number(row.cnt || 0);
-    if (star >= 1 && star <= 5) {
-      ratingBreakdown[star] = cnt;
-      totalReviews += cnt;
-      weightedSum += star * cnt;
-    }
-  }
-  const avgRating = totalReviews > 0 ? Number((weightedSum / totalReviews).toFixed(1)) : null;
-
-  const socMap = Object.fromEntries(societyRows.map((s) => [Number(s.id), s.toJSON()]));
-  const hydratedSocietyAccesses = (plain.societyAccesses || []).map((acc) => ({
-    ...acc,
-    society: socMap[Number(acc.society_id)] || null,
-    society_name: socMap[Number(acc.society_id)]?.society_name || acc.society_name || null,
-  }));
-
-  const loc = businessCoverageService.parseLocationQuery(query);
-  const evalResult = businessCoverageService.evaluateBusinessMatch(
-    plain,
-    plain.coverageAreas || [],
-    hydratedSocietyAccesses,
-    loc
-  );
-
-  const isOwnerViewer =
-    query._viewerUserId && plain.userId && Number(query._viewerUserId) === Number(plain.userId);
-  const includePrivateKyc = Boolean(query._includePrivateKyc || query._isAdmin || isOwnerViewer);
-
-  return formatBusinessProfile(profile, {
-    _includePrivateKyc: includePrivateKyc,
-    product_count: productCount,
-    delivery_product_count: pCap.delivery_product_count || 0,
-    pickup_product_count: pCap.pickup_product_count || 0,
-    supports_home_delivery: Boolean(pCap.supports_home_delivery),
-    supports_store_pickup: Boolean(pCap.supports_store_pickup),
-    follower_count: folStat.follower_count,
-    is_following: folStat.is_following,
-    active_offer_count: offerCounts[Number(profile.id)] || 0,
-    state_name: stateRec?.name || null,
-    district_name: districtRec?.district_name_english || null,
-    society_name: plain.society_id ? socMap[Number(plain.society_id)]?.society_name || null : null,
-    owner_name: plain.owner_name || plain.user?.userName || null,
-    rating: avgRating,
-    review_count: totalReviews,
-    rating_breakdown: ratingBreakdown,
-    society_accesses: hydratedSocietyAccesses,
-    distance_km: evalResult.distance_km ?? null,
-    distance: evalResult.distance ?? null,
-    matched_by: loc.hasLocationFilter ? evalResult.matched_by : null,
-    society_access_status: evalResult.society_access_status ?? null,
-    is_deliverable: loc.hasLocationFilter ? Boolean(evalResult.matched) : true,
-  });
-};
-
-export const getProfileByUserId = async (userId) => {
-  await ensureBusinessKycReady();
-  const profile = await BusinessProfile.findOne({
-    where: { userId, is_deleted: false },
-    order: [['id', 'DESC']],
-  });
-
-  if (!profile) return null;
-  return getProfileById(profile.id, { _viewerUserId: userId, _includePrivateKyc: true });
-};
-
-export const updateProfile = async (id, updateData) => {
-  await ensureBusinessKycReady();
-  const profile = await BusinessProfile.findOne({
-    where: { id, is_deleted: false },
-  });
-  if (!profile) return null;
-
-  const isAdminActor = Boolean(updateData._isAdminActor);
-  const mapped = await normalizeProfileInput(updateData, true);
-  await assertUniqueTaxIdentity({
-    panNumber: mapped.pan_number,
-    gstin: mapped.gstin,
-    gstExempt: mapped.gst_exempt !== undefined ? Boolean(mapped.gst_exempt) : Boolean(profile.gst_exempt),
-    excludeBusinessId: profile.id,
-  });
-
-  // Enterprise Re-KYC gate: if a verified seller changes critical tax/identity/bank/category fields,
-  // reset verification to under_review so admin re-verifies before public listing continues.
-  if (!isAdminActor && profile.is_verified) {
-    const sensitiveFields = [
-      'category_id',
-      'serviceCategory',
-      'pan_number',
-      'gstin',
-      'gst_exempt',
-      'bank_account_number',
-      'bank_ifsc',
-      'legal_entity_type',
-      'sells_branded_goods',
-    ];
-    const booleanFields = new Set(['gst_exempt', 'sells_branded_goods']);
-    const hasSensitiveChange = sensitiveFields.some((field) => {
-      if (mapped[field] === undefined) return false;
-      const oldVal = profile[field] ?? null;
-      const newVal = mapped[field] ?? null;
-      if (booleanFields.has(field)) {
-        return Boolean(oldVal) !== Boolean(newVal);
+    const ratingBreakdown = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+    let totalReviews = 0;
+    let weightedSum = 0;
+    for (const row of breakdownRows) {
+      const star = Number(row.rating);
+      const cnt = Number(row.cnt || 0);
+      if (star >= 1 && star <= 5) {
+        ratingBreakdown[star] = cnt;
+        totalReviews += cnt;
+        weightedSum += star * cnt;
       }
-      return String(oldVal) !== String(newVal);
+    }
+    const avgRating = totalReviews > 0 ? Number((weightedSum / totalReviews).toFixed(1)) : null;
+
+    const socMap = Object.fromEntries(societyRows.map((s) => [Number(s.id), s.toJSON()]));
+    const hydratedSocietyAccesses = (plain.societyAccesses || []).map((acc) => ({
+      ...acc,
+      society: socMap[Number(acc.society_id)] || null,
+      society_name: socMap[Number(acc.society_id)]?.society_name || acc.society_name || null,
+    }));
+
+    const loc = businessCoverageService.parseLocationQuery(query);
+    const evalResult = businessCoverageService.evaluateBusinessMatch(
+      plain,
+      plain.coverageAreas || [],
+      hydratedSocietyAccesses,
+      loc
+    );
+
+    const isOwnerViewer =
+      query._viewerUserId && plain.userId && Number(query._viewerUserId) === Number(plain.userId);
+    const includePrivateKyc = Boolean(query._includePrivateKyc || query._isAdmin || isOwnerViewer);
+
+    return formatBusinessProfile(profile, {
+      _includePrivateKyc: includePrivateKyc,
+      product_count: productCount,
+      delivery_product_count: pCap.delivery_product_count || 0,
+      pickup_product_count: pCap.pickup_product_count || 0,
+      supports_home_delivery: Boolean(pCap.supports_home_delivery),
+      supports_store_pickup: Boolean(pCap.supports_store_pickup),
+      follower_count: folStat.follower_count,
+      is_following: folStat.is_following,
+      active_offer_count: offerCounts[Number(profile.id)] || 0,
+      state_name: stateRec?.name || null,
+      district_name: districtRec?.district_name_english || null,
+      society_name: plain.society_id ? socMap[Number(plain.society_id)]?.society_name || null : null,
+      owner_name: plain.owner_name || plain.user?.userName || null,
+      rating: avgRating,
+      review_count: totalReviews,
+      rating_breakdown: ratingBreakdown,
+      society_accesses: hydratedSocietyAccesses,
+      distance_km: evalResult.distance_km ?? null,
+      distance: evalResult.distance ?? null,
+      matched_by: loc.hasLocationFilter ? evalResult.matched_by : null,
+      society_access_status: evalResult.society_access_status ?? null,
+      is_deliverable: loc.hasLocationFilter ? Boolean(evalResult.matched) : true,
     });
-    if (hasSensitiveChange) {
-      mapped.is_verified = false;
+  };
+
+  export const getProfileByUserId = async (userId) => {
+    await ensureBusinessKycReady();
+    const profile = await BusinessProfile.findOne({
+      where: { userId, is_deleted: false },
+      order: [['id', 'DESC']],
+    });
+
+    if (!profile) return null;
+    return getProfileById(profile.id, { _viewerUserId: userId, _includePrivateKyc: true });
+  };
+
+  export const updateProfile = async (id, updateData) => {
+    await ensureBusinessKycReady();
+    const profile = await BusinessProfile.findOne({
+      where: { id, is_deleted: false },
+    });
+    if (!profile) return null;
+
+    const isAdminActor = Boolean(updateData._isAdminActor);
+    const mapped = await normalizeProfileInput(updateData, true);
+    await assertUniqueTaxIdentity({
+      panNumber: mapped.pan_number,
+      gstin: mapped.gstin,
+      gstExempt: mapped.gst_exempt !== undefined ? Boolean(mapped.gst_exempt) : Boolean(profile.gst_exempt),
+      excludeBusinessId: profile.id,
+    });
+
+    // Enterprise Re-KYC gate: if a verified seller changes critical tax/identity/bank/category fields,
+    // reset verification to under_review so admin re-verifies before public listing continues.
+    if (!isAdminActor && profile.is_verified) {
+      const sensitiveFields = [
+        'category_id',
+        'serviceCategory',
+        'pan_number',
+        'gstin',
+        'gst_exempt',
+        'bank_account_number',
+        'bank_ifsc',
+        'legal_entity_type',
+        'sells_branded_goods',
+      ];
+      const booleanFields = new Set(['gst_exempt', 'sells_branded_goods']);
+      const hasSensitiveChange = sensitiveFields.some((field) => {
+        if (mapped[field] === undefined) return false;
+        const oldVal = profile[field] ?? null;
+        const newVal = mapped[field] ?? null;
+        if (booleanFields.has(field)) {
+          return Boolean(oldVal) !== Boolean(newVal);
+        }
+        return String(oldVal) !== String(newVal);
+      });
+      if (hasSensitiveChange) {
+        mapped.is_verified = false;
+        mapped.verification_status = 'under_review';
+        mapped.submitted_at = new Date();
+        mapped.rejection_reason = null;
+      }
+    } else if (!isAdminActor && profile.verification_status === 'rejected') {
       mapped.verification_status = 'under_review';
       mapped.submitted_at = new Date();
       mapped.rejection_reason = null;
     }
-  } else if (!isAdminActor && profile.verification_status === 'rejected') {
-    mapped.verification_status = 'under_review';
-    mapped.submitted_at = new Date();
-    mapped.rejection_reason = null;
-  }
 
-  const explicitAreas = parseCoverageAreasInput(updateData);
-  const actorId = mapped.updated_by || profile.userId || null;
+    const explicitAreas = parseCoverageAreasInput(updateData);
+    const actorId = mapped.updated_by || profile.userId || null;
 
-  await businessCoverageService.ensureCoverageRadiusSchemaReady();
-  await sequelize.transaction(async (t) => {
-    await profile.update(
-      {
-        ...mapped,
-        updatedAt: new Date(),
-      },
-      { transaction: t }
-    );
-
-    if (explicitAreas !== null) {
-      const mergedDefaults = {
-        ...profile.toJSON(),
-        ...mapped,
-      };
-      await businessCoverageService.upsertBusinessCoverageAreas(id, explicitAreas, {
-        profileDefaults: mergedDefaults,
-        actorUserId: actorId,
-        transaction: t,
-      });
-    } else if (
-      mapped.latitude !== undefined ||
-      mapped.longitude !== undefined ||
-      mapped.city_id !== undefined ||
-      mapped.default_radius_km !== undefined
-    ) {
-      // If business has NO active coverage areas yet, auto-seed them from updated location
-      const existingCount = await BusinessCoverageArea.count({
-        where: { business_id: id, is_deleted: false },
-        transaction: t,
-      });
-      if (existingCount === 0) {
-        const mergedDefaults = { ...profile.toJSON(), ...mapped };
-        const fallbackAreas = buildDefaultCoverageAreas(mergedDefaults);
-        if (fallbackAreas.length > 0) {
-          await businessCoverageService.upsertBusinessCoverageAreas(id, fallbackAreas, {
-            profileDefaults: mergedDefaults,
-            actorUserId: actorId,
-            transaction: t,
-          });
-        }
-      } else if (mapped.default_radius_km !== undefined) {
-        await BusinessCoverageArea.update(
-          {
-            radius_km: mapped.default_radius_km,
-            resolved_radius_km: mapped.default_radius_km,
-            updated_by: actorId,
-            updatedAt: new Date(),
-          },
-          {
-            where: {
-              business_id: Number(id),
-              coverage_method: 'RADIUS',
-              is_deleted: false,
-            },
-            transaction: t,
-          }
-        );
-      }
-    }
-  });
-
-  invalidateSearchQueryCache().catch(() => {});
-  return getProfileById(id, { _includePrivateKyc: true });
-};
-
-const formatStoreSettingsPayload = (profile) => {
-  const p = profile.toJSON ? profile.toJSON() : { ...profile };
-  const radius =
-    p.default_radius_km !== null && p.default_radius_km !== undefined
-      ? Number(p.default_radius_km)
-      : 5.0;
-  return {
-    business_id: Number(p.id),
-    businessId: Number(p.id),
-    is_open: p.is_open !== undefined ? Boolean(p.is_open) : true,
-    isOpen: p.is_open !== undefined ? Boolean(p.is_open) : true,
-    auto_accept_orders: p.auto_accept_orders !== undefined ? Boolean(p.auto_accept_orders) : false,
-    autoAcceptOrders: p.auto_accept_orders !== undefined ? Boolean(p.auto_accept_orders) : false,
-    cod_enabled: p.cod_enabled !== undefined ? Boolean(p.cod_enabled) : true,
-    codEnabled: p.cod_enabled !== undefined ? Boolean(p.cod_enabled) : true,
-    default_radius_km: radius,
-    defaultRadiusKm: radius,
-    delivery_radius_km: radius,
-    deliveryRadiusKm: radius,
-    sound_alerts: p.sound_alerts !== undefined ? Boolean(p.sound_alerts) : true,
-    soundAlerts: p.sound_alerts !== undefined ? Boolean(p.sound_alerts) : true,
-    low_stock_alerts: p.low_stock_alerts !== undefined ? Boolean(p.low_stock_alerts) : true,
-    lowStockAlerts: p.low_stock_alerts !== undefined ? Boolean(p.low_stock_alerts) : true,
-    updated_at: p.updatedAt ?? null,
-  };
-};
-
-export const getStoreSettings = async (businessId) => {
-  await ensureBusinessKycReady();
-  const profile = await BusinessProfile.findOne({
-    where: { id: businessId, is_deleted: false },
-  });
-  if (!profile) return null;
-  return formatStoreSettingsPayload(profile);
-};
-
-export const getStoreSettingsByUserId = async (userId) => {
-  await ensureBusinessKycReady();
-  const profile = await BusinessProfile.findOne({
-    where: { userId, is_deleted: false },
-    order: [['id', 'DESC']],
-  });
-  if (!profile) return null;
-  return formatStoreSettingsPayload(profile);
-};
-
-export const updateStoreSettings = async (businessId, payload = {}, actorUserId = null) => {
-  await ensureBusinessKycReady();
-  await businessCoverageService.ensureCoverageRadiusSchemaReady();
-  const profile = await BusinessProfile.findOne({
-    where: { id: businessId, is_deleted: false },
-  });
-  if (!profile) return null;
-
-  const patch = {};
-  if (payload.is_open !== undefined || payload.isOpen !== undefined) {
-    patch.is_open = toBool(payload.is_open ?? payload.isOpen, true);
-  }
-  if (payload.auto_accept_orders !== undefined || payload.autoAcceptOrders !== undefined) {
-    patch.auto_accept_orders = toBool(payload.auto_accept_orders ?? payload.autoAcceptOrders, false);
-  }
-  if (payload.cod_enabled !== undefined || payload.codEnabled !== undefined) {
-    patch.cod_enabled = toBool(payload.cod_enabled ?? payload.codEnabled, true);
-  }
-  if (payload.sound_alerts !== undefined || payload.soundAlerts !== undefined) {
-    patch.sound_alerts = toBool(payload.sound_alerts ?? payload.soundAlerts, true);
-  }
-  if (payload.low_stock_alerts !== undefined || payload.lowStockAlerts !== undefined) {
-    patch.low_stock_alerts = toBool(payload.low_stock_alerts ?? payload.lowStockAlerts, true);
-  }
-  const rawRadius =
-    payload.default_radius_km ??
-    payload.defaultRadiusKm ??
-    payload.delivery_radius_km ??
-    payload.deliveryRadiusKm ??
-    payload.radius_km;
-  if (rawRadius !== undefined) {
-    const parsedRadius = toNullableFloat(rawRadius);
-    if (parsedRadius !== null) {
-      patch.default_radius_km = Math.min(50.0, Math.max(1.0, parsedRadius));
-    }
-  }
-
-  if (Object.keys(patch).length > 0) {
+    await businessCoverageService.ensureCoverageRadiusSchemaReady();
     await sequelize.transaction(async (t) => {
       await profile.update(
         {
-          ...patch,
-          updated_by: actorUserId ? Number(actorUserId) : profile.updated_by,
+          ...mapped,
           updatedAt: new Date(),
         },
         { transaction: t }
       );
 
-      // Sync active RADIUS coverage rows so customer discovery reflects the updated radius
-      if (patch.default_radius_km !== undefined) {
-        await BusinessCoverageArea.update(
-          {
-            radius_km: patch.default_radius_km,
-            resolved_radius_km: patch.default_radius_km,
-            updated_by: actorUserId ? Number(actorUserId) : null,
-            updatedAt: new Date(),
-          },
-          {
-            where: {
-              business_id: Number(businessId),
-              coverage_method: 'RADIUS',
-              is_deleted: false,
-            },
-            transaction: t,
+      if (explicitAreas !== null) {
+        const mergedDefaults = {
+          ...profile.toJSON(),
+          ...mapped,
+        };
+        await businessCoverageService.upsertBusinessCoverageAreas(id, explicitAreas, {
+          profileDefaults: mergedDefaults,
+          actorUserId: actorId,
+          transaction: t,
+        });
+      } else if (
+        mapped.latitude !== undefined ||
+        mapped.longitude !== undefined ||
+        mapped.city_id !== undefined ||
+        mapped.default_radius_km !== undefined
+      ) {
+        // If business has NO active coverage areas yet, auto-seed them from updated location
+        const existingCount = await BusinessCoverageArea.count({
+          where: { business_id: id, is_deleted: false },
+          transaction: t,
+        });
+        if (existingCount === 0) {
+          const mergedDefaults = { ...profile.toJSON(), ...mapped };
+          const fallbackAreas = buildDefaultCoverageAreas(mergedDefaults);
+          if (fallbackAreas.length > 0) {
+            await businessCoverageService.upsertBusinessCoverageAreas(id, fallbackAreas, {
+              profileDefaults: mergedDefaults,
+              actorUserId: actorId,
+              transaction: t,
+            });
           }
-        );
-      }
-    });
-  }
-
-  invalidateSearchQueryCache().catch(() => {});
-  const refreshed = await BusinessProfile.findOne({
-    where: { id: businessId, is_deleted: false },
-  });
-  const settings = formatStoreSettingsPayload(refreshed || profile);
-
-  try {
-    const io = getIO();
-    if (io) {
-      io.to(`business_${businessId}`).emit('business:settings_updated', settings);
-      io.to(`business:${businessId}`).emit('business:settings_updated', settings);
-      if (profile.userId) {
-        io.to(`user_${profile.userId}`).emit('business:settings_updated', settings);
-        io.to(`user:${profile.userId}`).emit('business:settings_updated', settings);
-      }
-    }
-  } catch (_) {}
-
-  return settings;
-};
-
-export const getBusinessCoverage = async (businessId) => {
-  const profile = await BusinessProfile.findOne({
-    where: { id: businessId, is_deleted: false },
-  });
-  if (!profile) return null;
-
-  const cov = await businessCoverageService.getBusinessCoverage(profile);
-  return {
-    ...cov,
-    coverage_scope: profile.coverage_scope || 'PUBLIC',
-    default_radius_km: Number(profile.default_radius_km || 10),
-    location: {
-      state_id: profile.state_id,
-      district_id: profile.district_id,
-      city_id: profile.city_id,
-      city_name: profile.city_name,
-      locality_id: profile.locality_id,
-      locality_name: profile.locality_name,
-      pincode_id: profile.pincode_id,
-      pincode: profile.pincode,
-      society_id: profile.society_id,
-      address: profile.address,
-      latitude: profile.latitude !== null ? Number(profile.latitude) : null,
-      longitude: profile.longitude !== null ? Number(profile.longitude) : null,
-    },
-  };
-};
-
-export const updateBusinessCoverage = async (businessId, payload = {}, actorUserId = null) => {
-  const profile = await BusinessProfile.findOne({
-    where: { id: businessId, is_deleted: false },
-  });
-  if (!profile) return null;
-
-  const locUpdates = await normalizeProfileInput(payload, true);
-  const explicitAreas = parseCoverageAreasInput(payload);
-
-  await businessCoverageService.ensureCoverageRadiusSchemaReady();
-  await sequelize.transaction(async (t) => {
-    if (Object.keys(locUpdates).length > 0) {
-      await profile.update(
-        {
-          ...locUpdates,
-          updated_by: actorUserId,
-          updatedAt: new Date(),
-        },
-        { transaction: t }
-      );
-    }
-
-    const mergedDefaults = {
-      ...profile.toJSON(),
-      ...locUpdates,
-    };
-
-    if (explicitAreas !== null) {
-      await businessCoverageService.upsertBusinessCoverageAreas(businessId, explicitAreas, {
-        profileDefaults: mergedDefaults,
-        actorUserId,
-        transaction: t,
-      });
-    } else if (
-      locUpdates.latitude !== undefined ||
-      locUpdates.longitude !== undefined ||
-      locUpdates.city_id !== undefined ||
-      locUpdates.default_radius_km !== undefined
-    ) {
-      const existingCount = await BusinessCoverageArea.count({
-        where: { business_id: businessId, is_deleted: false },
-        transaction: t,
-      });
-      if (existingCount === 0) {
-        const autoAreas = buildDefaultCoverageAreas(mergedDefaults);
-        if (autoAreas.length > 0) {
-          await businessCoverageService.upsertBusinessCoverageAreas(businessId, autoAreas, {
-            profileDefaults: mergedDefaults,
-            actorUserId,
-            transaction: t,
-          });
+        } else if (mapped.default_radius_km !== undefined) {
+          await BusinessCoverageArea.update(
+            {
+              radius_km: mapped.default_radius_km,
+              resolved_radius_km: mapped.default_radius_km,
+              updated_by: actorId,
+              updatedAt: new Date(),
+            },
+            {
+              where: {
+                business_id: Number(id),
+                coverage_method: 'RADIUS',
+                is_deleted: false,
+              },
+              transaction: t,
+            }
+          );
         }
       }
-    }
-  });
-
-  invalidateSearchQueryCache().catch(() => {});
-  return getBusinessCoverage(businessId);
-};
-
-export const requestSocietyAccess = async (businessId, payload, actorUserId) => {
-  const profile = await BusinessProfile.findOne({ where: { id: businessId, is_deleted: false } });
-  if (!profile) return null;
-  return businessCoverageService.requestSocietyAccess(businessId, payload, actorUserId);
-};
-
-export const listBusinessSocietyAccess = async (businessId) => {
-  const cov = await getBusinessCoverage(businessId);
-  return cov ? cov.society_accesses : null;
-};
-
-export const listSocietyBusinessRequests = async (societyId, status) =>
-  businessCoverageService.listSocietyBusinessRequests(societyId, status);
-
-export const reviewSocietyAccess = async (accessId, action, reviewerId, body) =>
-  businessCoverageService.reviewSocietyAccess(accessId, action, reviewerId, body);
-
-export const softDeleteProfile = async (id, deletedRemarks, updated_by) => {
-  const profile = await BusinessProfile.findOne({
-    where: { id, is_deleted: false },
-  });
-  if (!profile) return null;
-  await profile.update({
-    is_deleted: true,
-    is_active: false,
-    deletedRemarks,
-    updated_by,
-    updatedAt: new Date(),
-  });
-  invalidateSearchQueryCache().catch(() => {});
-  return profile;
-};
-
-export const approveProfile = async (id, updated_by) => {
-  await ensureBusinessKycReady();
-  const profile = await BusinessProfile.findOne({
-    where: { id, is_deleted: false },
-  });
-  if (!profile) return null;
-  await profile.update({
-    is_verified: true,
-    verification_status: 'approved',
-    rejection_reason: null,
-    reviewed_by: updated_by || null,
-    reviewed_at: new Date(),
-    updated_by,
-    updatedAt: new Date(),
-  });
-
-  // Auto-approve pending products that were blocked pre-approval
-  try {
-    const pendingProducts = await BusinessProduct.findAll({
-      where: { business_id: id, approval_status: 'pending', is_deleted: false },
-      attributes: ['id', 'approval_history'],
     });
-    for (const product of pendingProducts) {
-      const history = Array.isArray(product.approval_history) ? [...product.approval_history] : [];
-      history.push({
-        action: 'approved',
-        adminId: updated_by || null,
-        notes: 'Auto-approved when business profile was verified',
-        timestamp: new Date().toISOString(),
-      });
-      await product.update({
-        approval_status: 'approved',
-        approval_history: history,
-        updatedAt: new Date(),
-      });
-    }
-    if (pendingProducts.length > 0) {
-      invalidateSearchQueryCache().catch(() => {});
-    }
-  } catch (prodErr) {
-    // Non-fatal: log but don't block profile approval
-    console.error('[approveProfile] Auto product approval failed:', prodErr.message);
-  }
 
-  // Notify business owner
-  try {
-    if (profile.userId) {
-      await emitNotification({
-        recipientId: profile.userId,
+    invalidateSearchQueryCache().catch(() => { });
+    return getProfileById(id, { _includePrivateKyc: true });
+  };
+
+  const formatStoreSettingsPayload = (profile) => {
+    const p = profile.toJSON ? profile.toJSON() : { ...profile };
+    const radius =
+      p.default_radius_km !== null && p.default_radius_km !== undefined
+        ? Number(p.default_radius_km)
+        : 5.0;
+    return {
+      business_id: Number(p.id),
+      businessId: Number(p.id),
+      is_open: p.is_open !== undefined ? Boolean(p.is_open) : true,
+      isOpen: p.is_open !== undefined ? Boolean(p.is_open) : true,
+      auto_accept_orders: p.auto_accept_orders !== undefined ? Boolean(p.auto_accept_orders) : false,
+      autoAcceptOrders: p.auto_accept_orders !== undefined ? Boolean(p.auto_accept_orders) : false,
+      cod_enabled: p.cod_enabled !== undefined ? Boolean(p.cod_enabled) : true,
+      codEnabled: p.cod_enabled !== undefined ? Boolean(p.cod_enabled) : true,
+      default_radius_km: radius,
+      defaultRadiusKm: radius,
+      delivery_radius_km: radius,
+      deliveryRadiusKm: radius,
+      sound_alerts: p.sound_alerts !== undefined ? Boolean(p.sound_alerts) : true,
+      soundAlerts: p.sound_alerts !== undefined ? Boolean(p.sound_alerts) : true,
+      low_stock_alerts: p.low_stock_alerts !== undefined ? Boolean(p.low_stock_alerts) : true,
+      lowStockAlerts: p.low_stock_alerts !== undefined ? Boolean(p.low_stock_alerts) : true,
+      updated_at: p.updatedAt ?? null,
+    };
+  };
+
+  export const getStoreSettings = async (businessId) => {
+    await ensureBusinessKycReady();
+    const profile = await BusinessProfile.findOne({
+      where: { id: businessId, is_deleted: false },
+    });
+    if (!profile) return null;
+    return formatStoreSettingsPayload(profile);
+  };
+
+  export const getStoreSettingsByUserId = async (userId) => {
+    await ensureBusinessKycReady();
+    const profile = await BusinessProfile.findOne({
+      where: { userId, is_deleted: false },
+      order: [['id', 'DESC']],
+    });
+    if (!profile) return null;
+    return formatStoreSettingsPayload(profile);
+  };
+
+  export const updateStoreSettings = async (businessId, payload = {}, actorUserId = null) => {
+    await ensureBusinessKycReady();
+    await businessCoverageService.ensureCoverageRadiusSchemaReady();
+    const profile = await BusinessProfile.findOne({
+      where: { id: businessId, is_deleted: false },
+    });
+    if (!profile) return null;
+
+    const patch = {};
+    if (payload.is_open !== undefined || payload.isOpen !== undefined) {
+      patch.is_open = toBool(payload.is_open ?? payload.isOpen, true);
+    }
+    if (payload.auto_accept_orders !== undefined || payload.autoAcceptOrders !== undefined) {
+      patch.auto_accept_orders = toBool(payload.auto_accept_orders ?? payload.autoAcceptOrders, false);
+    }
+    if (payload.cod_enabled !== undefined || payload.codEnabled !== undefined) {
+      patch.cod_enabled = toBool(payload.cod_enabled ?? payload.codEnabled, true);
+    }
+    if (payload.sound_alerts !== undefined || payload.soundAlerts !== undefined) {
+      patch.sound_alerts = toBool(payload.sound_alerts ?? payload.soundAlerts, true);
+    }
+    if (payload.low_stock_alerts !== undefined || payload.lowStockAlerts !== undefined) {
+      patch.low_stock_alerts = toBool(payload.low_stock_alerts ?? payload.lowStockAlerts, true);
+    }
+    const rawRadius =
+      payload.default_radius_km ??
+      payload.defaultRadiusKm ??
+      payload.delivery_radius_km ??
+      payload.deliveryRadiusKm ??
+      payload.radius_km;
+    if (rawRadius !== undefined) {
+      const parsedRadius = toNullableFloat(rawRadius);
+      if (parsedRadius !== null) {
+        patch.default_radius_km = Math.min(50.0, Math.max(1.0, parsedRadius));
+      }
+    }
+
+    if (Object.keys(patch).length > 0) {
+      await sequelize.transaction(async (t) => {
+        await profile.update(
+          {
+            ...patch,
+            updated_by: actorUserId ? Number(actorUserId) : profile.updated_by,
+            updatedAt: new Date(),
+          },
+          { transaction: t }
+        );
+
+        // Sync active RADIUS coverage rows so customer discovery reflects the updated radius
+        if (patch.default_radius_km !== undefined) {
+          await BusinessCoverageArea.update(
+            {
+              radius_km: patch.default_radius_km,
+              resolved_radius_km: patch.default_radius_km,
+              updated_by: actorUserId ? Number(actorUserId) : null,
+              updatedAt: new Date(),
+            },
+            {
+              where: {
+                business_id: Number(businessId),
+                coverage_method: 'RADIUS',
+                is_deleted: false,
+              },
+              transaction: t,
+            }
+          );
+        }
+      });
+    }
+
+    invalidateSearchQueryCache().catch(() => { });
+    const refreshed = await BusinessProfile.findOne({
+      where: { id: businessId, is_deleted: false },
+    });
+    const settings = formatStoreSettingsPayload(refreshed || profile);
+
+    try {
+      const io = getIO();
+      if (io) {
+        io.to(`business_${businessId}`).emit('business:settings_updated', settings);
+        io.to(`business:${businessId}`).emit('business:settings_updated', settings);
+        if (profile.userId) {
+          io.to(`user_${profile.userId}`).emit('business:settings_updated', settings);
+          io.to(`user:${profile.userId}`).emit('business:settings_updated', settings);
+        }
+      }
+    } catch (_) { }
+
+    return settings;
+  };
+
+  export const getBusinessCoverage = async (businessId) => {
+    const profile = await BusinessProfile.findOne({
+      where: { id: businessId, is_deleted: false },
+    });
+    if (!profile) return null;
+
+    const cov = await businessCoverageService.getBusinessCoverage(profile);
+    return {
+      ...cov,
+      coverage_scope: profile.coverage_scope || 'PUBLIC',
+      default_radius_km: Number(profile.default_radius_km || 10),
+      location: {
+        state_id: profile.state_id,
+        district_id: profile.district_id,
+        city_id: profile.city_id,
+        city_name: profile.city_name,
+        locality_id: profile.locality_id,
+        locality_name: profile.locality_name,
+        pincode_id: profile.pincode_id,
+        pincode: profile.pincode,
+        society_id: profile.society_id,
+        address: profile.address,
+        latitude: profile.latitude !== null ? Number(profile.latitude) : null,
+        longitude: profile.longitude !== null ? Number(profile.longitude) : null,
+      },
+    };
+  };
+
+  export const updateBusinessCoverage = async (businessId, payload = {}, actorUserId = null) => {
+    const profile = await BusinessProfile.findOne({
+      where: { id: businessId, is_deleted: false },
+    });
+    if (!profile) return null;
+
+    const locUpdates = await normalizeProfileInput(payload, true);
+    const explicitAreas = parseCoverageAreasInput(payload);
+
+    await businessCoverageService.ensureCoverageRadiusSchemaReady();
+    await sequelize.transaction(async (t) => {
+      if (Object.keys(locUpdates).length > 0) {
+        await profile.update(
+          {
+            ...locUpdates,
+            updated_by: actorUserId,
+            updatedAt: new Date(),
+          },
+          { transaction: t }
+        );
+      }
+
+      const mergedDefaults = {
+        ...profile.toJSON(),
+        ...locUpdates,
+      };
+
+      if (explicitAreas !== null) {
+        await businessCoverageService.upsertBusinessCoverageAreas(businessId, explicitAreas, {
+          profileDefaults: mergedDefaults,
+          actorUserId,
+          transaction: t,
+        });
+      } else if (
+        locUpdates.latitude !== undefined ||
+        locUpdates.longitude !== undefined ||
+        locUpdates.city_id !== undefined ||
+        locUpdates.default_radius_km !== undefined
+      ) {
+        const existingCount = await BusinessCoverageArea.count({
+          where: { business_id: businessId, is_deleted: false },
+          transaction: t,
+        });
+        if (existingCount === 0) {
+          const autoAreas = buildDefaultCoverageAreas(mergedDefaults);
+          if (autoAreas.length > 0) {
+            await businessCoverageService.upsertBusinessCoverageAreas(businessId, autoAreas, {
+              profileDefaults: mergedDefaults,
+              actorUserId,
+              transaction: t,
+            });
+          }
+        }
+      }
+    });
+
+    invalidateSearchQueryCache().catch(() => { });
+    return getBusinessCoverage(businessId);
+  };
+
+  export const requestSocietyAccess = async (businessId, payload, actorUserId) => {
+    const profile = await BusinessProfile.findOne({ where: { id: businessId, is_deleted: false } });
+    if (!profile) return null;
+    return businessCoverageService.requestSocietyAccess(businessId, payload, actorUserId);
+  };
+
+  export const listBusinessSocietyAccess = async (businessId) => {
+    const cov = await getBusinessCoverage(businessId);
+    return cov ? cov.society_accesses : null;
+  };
+
+  export const listSocietyBusinessRequests = async (societyId, status) =>
+    businessCoverageService.listSocietyBusinessRequests(societyId, status);
+
+  export const reviewSocietyAccess = async (accessId, action, reviewerId, body) =>
+    businessCoverageService.reviewSocietyAccess(accessId, action, reviewerId, body);
+
+  export const softDeleteProfile = async (id, deletedRemarks, updated_by) => {
+    const profile = await BusinessProfile.findOne({
+      where: { id, is_deleted: false },
+    });
+    if (!profile) return null;
+    await profile.update({
+      is_deleted: true,
+      is_active: false,
+      deletedRemarks,
+      updated_by,
+      updatedAt: new Date(),
+    });
+    invalidateSearchQueryCache().catch(() => { });
+    return profile;
+  };
+
+  export const approveProfile = async (id, updated_by) => {
+    await ensureBusinessKycReady();
+    const profile = await BusinessProfile.findOne({
+      where: { id, is_deleted: false },
+    });
+    if (!profile) return null;
+    await profile.update({
+      is_verified: true,
+      verification_status: 'approved',
+      rejection_reason: null,
+      reviewed_by: updated_by || null,
+      reviewed_at: new Date(),
+      updated_by,
+      updatedAt: new Date(),
+    });
+
+    // Auto-approve pending products that were blocked pre-approval
+    try {
+      const pendingProducts = await BusinessProduct.findAll({
+        where: { business_id: id, approval_status: 'pending', is_deleted: false },
+        attributes: ['id', 'approval_history'],
+      });
+      for (const product of pendingProducts) {
+        const history = Array.isArray(product.approval_history) ? [...product.approval_history] : [];
+        history.push({
+          action: 'approved',
+          adminId: updated_by || null,
+          notes: 'Auto-approved when business profile was verified',
+          timestamp: new Date().toISOString(),
+        });
+        await product.update({
+          approval_status: 'approved',
+          approval_history: history,
+          updatedAt: new Date(),
+        });
+      }
+      if (pendingProducts.length > 0) {
+        invalidateSearchQueryCache().catch(() => { });
+      }
+    } catch (prodErr) {
+      // Non-fatal: log but don't block profile approval
+      console.error('[approveProfile] Auto product approval failed:', prodErr.message);
+    }
+
+    // Notify business owner
+    try {
+      if (profile.userId) {
+        await emitNotification({
+          recipientId: profile.userId,
+          actorId: updated_by || null,
+          type: 'info',
+          title: 'Business Profile Approved',
+          message: 'Your business has been verified and is now live on SmartGali!',
+          data: {
+            businessId: id,
+            status: 'approved',
+            profileRole: 'business',
+            targetRole: 'business',
+          },
+          preferenceKey: 'account_updates',
+          sendPush: true,
+        });
+      }
+      await audit({
         actorId: updated_by || null,
-        type: 'info',
-        title: 'Business Profile Approved',
-        message: 'Your business has been verified and is now live on SmartGali!',
-        data: {
-          businessId: id,
-          status: 'approved',
-          profileRole: 'business',
-          targetRole: 'business',
-        },
-        preferenceKey: 'account_updates',
-        sendPush: true,
+        action: 'BUSINESS_PROFILE_APPROVED',
+        targetType: 'business_profile',
+        targetId: id,
+        after: { verification_status: 'approved', is_verified: true },
       });
+    } catch (notifErr) {
+      console.error('[approveProfile] Notification/audit failed:', notifErr.message);
     }
-    await audit({
-      actorId: updated_by || null,
-      action: 'BUSINESS_PROFILE_APPROVED',
-      targetType: 'business_profile',
-      targetId: id,
-      after: { verification_status: 'approved', is_verified: true },
+
+    invalidateSearchQueryCache().catch(() => { });
+    return getProfileById(id, { _includePrivateKyc: true });
+  };
+
+  export const rejectProfile = async (id, rejectRemarks, updated_by) => {
+    await ensureBusinessKycReady();
+    const profile = await BusinessProfile.findOne({
+      where: { id, is_deleted: false },
     });
-  } catch (notifErr) {
-    console.error('[approveProfile] Notification/audit failed:', notifErr.message);
-  }
+    if (!profile) return null;
+    await profile.update({
+      is_verified: false,
+      verification_status: 'rejected',
+      rejection_reason: rejectRemarks || null,
+      remark: rejectRemarks,
+      reviewed_by: updated_by || null,
+      reviewed_at: new Date(),
+      updated_by,
+      updatedAt: new Date(),
+    });
 
-  invalidateSearchQueryCache().catch(() => {});
-  return getProfileById(id, { _includePrivateKyc: true });
-};
-
-export const rejectProfile = async (id, rejectRemarks, updated_by) => {
-  await ensureBusinessKycReady();
-  const profile = await BusinessProfile.findOne({
-    where: { id, is_deleted: false },
-  });
-  if (!profile) return null;
-  await profile.update({
-    is_verified: false,
-    verification_status: 'rejected',
-    rejection_reason: rejectRemarks || null,
-    remark: rejectRemarks,
-    reviewed_by: updated_by || null,
-    reviewed_at: new Date(),
-    updated_by,
-    updatedAt: new Date(),
-  });
-
-  // Notify business owner
-  try {
-    if (profile.userId) {
-      await emitNotification({
-        recipientId: profile.userId,
+    // Notify business owner
+    try {
+      if (profile.userId) {
+        await emitNotification({
+          recipientId: profile.userId,
+          actorId: updated_by || null,
+          type: 'warning',
+          title: 'Business Profile Rejected',
+          message: rejectRemarks
+            ? `Your business verification was rejected: ${rejectRemarks}`
+            : 'Your business verification was rejected. Please review and resubmit your documents.',
+          data: {
+            businessId: id,
+            status: 'rejected',
+            profileRole: 'business',
+            targetRole: 'business',
+          },
+          preferenceKey: 'account_updates',
+          sendPush: true,
+        });
+      }
+      await audit({
         actorId: updated_by || null,
-        type: 'warning',
-        title: 'Business Profile Rejected',
-        message: rejectRemarks
-          ? `Your business verification was rejected: ${rejectRemarks}`
-          : 'Your business verification was rejected. Please review and resubmit your documents.',
-        data: {
-          businessId: id,
-          status: 'rejected',
-          profileRole: 'business',
-          targetRole: 'business',
-        },
-        preferenceKey: 'account_updates',
-        sendPush: true,
+        action: 'BUSINESS_PROFILE_REJECTED',
+        targetType: 'business_profile',
+        targetId: id,
+        after: { verification_status: 'rejected', rejection_reason: rejectRemarks || null },
       });
+    } catch (notifErr) {
+      console.error('[rejectProfile] Notification/audit failed:', notifErr.message);
     }
-    await audit({
-      actorId: updated_by || null,
-      action: 'BUSINESS_PROFILE_REJECTED',
-      targetType: 'business_profile',
-      targetId: id,
-      after: { verification_status: 'rejected', rejection_reason: rejectRemarks || null },
+
+    invalidateSearchQueryCache().catch(() => { });
+    return getProfileById(id, { _includePrivateKyc: true });
+  };
+
+  export const featureProfile = async (id, updated_by) => {
+    const profile = await BusinessProfile.findOne({
+      where: { id, is_deleted: false },
     });
-  } catch (notifErr) {
-    console.error('[rejectProfile] Notification/audit failed:', notifErr.message);
-  }
+    if (!profile) return null;
+    await profile.update({
+      is_featured: true,
+      updated_by,
+      updatedAt: new Date(),
+    });
+    invalidateSearchQueryCache().catch(() => { });
+    return getProfileById(id, { _includePrivateKyc: true });
+  };
 
-  invalidateSearchQueryCache().catch(() => {});
-  return getProfileById(id, { _includePrivateKyc: true });
-};
-
-export const featureProfile = async (id, updated_by) => {
-  const profile = await BusinessProfile.findOne({
-    where: { id, is_deleted: false },
-  });
-  if (!profile) return null;
-  await profile.update({
-    is_featured: true,
-    updated_by,
-    updatedAt: new Date(),
-  });
-  invalidateSearchQueryCache().catch(() => {});
-  return getProfileById(id, { _includePrivateKyc: true });
-};
-
-export const unfeatureProfile = async (id, updated_by) => {
-  const profile = await BusinessProfile.findOne({
-    where: { id, is_deleted: false },
-  });
-  if (!profile) return null;
-  await profile.update({
-    is_featured: false,
-    updated_by,
-    updatedAt: new Date(),
-  });
-  invalidateSearchQueryCache().catch(() => {});
-  return getProfileById(id, { _includePrivateKyc: true });
-};
+  export const unfeatureProfile = async (id, updated_by) => {
+    const profile = await BusinessProfile.findOne({
+      where: { id, is_deleted: false },
+    });
+    if (!profile) return null;
+    await profile.update({
+      is_featured: false,
+      updated_by,
+      updatedAt: new Date(),
+    });
+    invalidateSearchQueryCache().catch(() => { });
+    return getProfileById(id, { _includePrivateKyc: true });
+  };
